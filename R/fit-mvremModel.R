@@ -20,6 +20,9 @@
 #'
 #' @param x An `mvremModel`, e.g. from [jsm()].
 #' @param n Number of rows of each part of the stacked data (default: all).
+#' @param response Names of the responses to show (default: all): `fixedEffects()` and
+#'   `hyperparameters()` keep the rows of these responses, `associations()` the links whose
+#'   outcome or longitudinal response is one of them.
 #' @param ... Further arguments of the methods.
 #' @return
 #' * `modelFormulas()`: the parsed formulae ([collectFormulas()] result).
@@ -109,28 +112,48 @@ inlaFit.mvremModel <- function(x, ...) x$fit
 #' @rdname mvremModel
 #' @export
 fixedEffects <- function(x, ...) UseMethod("fixedEffects")
+#' @rdname mvremModel
 #' @export
-fixedEffects.mvremModel <- function(x, ...) fixedEffectsTable(x)
+fixedEffects.mvremModel <- function(x, response = NULL, ...) {
+  fe <- fixedEffectsTable(x)
+  if (is.null(response)) return(fe)
+  out <- fe[fe$response %in% selectResponses(x, response), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
 
 #' @rdname mvremModel
 #' @export
 hyperparameters <- function(x, ...) UseMethod("hyperparameters")
+#' @rdname mvremModel
 #' @export
-hyperparameters.mvremModel <- function(x, ...) {
+hyperparameters.mvremModel <- function(x, response = NULL, ...) {
   h <- orderByResponse(x, hyperTable(x))
+  if (!is.null(response)) {
+    h <- h[h$response %in% selectResponses(x, response), , drop = FALSE]
+    rownames(h) <- NULL
+  }
   h[setdiff(names(h), hyperInternalColumns)]
 }
 
 #' @rdname mvremModel
 #' @export
 associations <- function(x, ...) UseMethod("associations")
+#' @rdname mvremModel
 #' @export
-associations.mvremModel <- function(x, ...) {
+associations.mvremModel <- function(x, response = NULL, ...) {
   h <- associationRows(x)
+  if (!is.null(response)) {
+    r <- selectResponses(x, response)
+    h <- h[h$response %in% r | h$link %in% r, , drop = FALSE]
+  }
   out <- cbind(outcome = h$response, longitudinal = h$link,
                h[setdiff(names(h), c("response", "parameter", "type", hyperInternalColumns))])
-  # T54: scaled(x, by = g) gives one row per level of g
+  # T54: scaled(x, by = g) gives one row per level of g, scaled(x, at = ) shows its values
   if (any(!is.na(h$by))) out <- cbind(out[1:2], by = h$by, out[-(1:2)])
+  if (any(!is.na(h$at))) out <- cbind(out[1:2], at = h$at, out[-(1:2)])
+  # `scaled(x):z`: the variable the coefficient multiplies
+  if (any(!is.na(h$mod))) out <- cbind(out[1:2], interaction = h$mod, out[-(1:2)])
   # E38: with latent equations, which kind of link each row is
   latent <- names(latentParts(x$forms))
   if (length(latent) && nrow(out))

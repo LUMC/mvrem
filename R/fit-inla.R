@@ -82,6 +82,8 @@ inlaArgumentList <- function(inl, options = list()) {
       inl$zeroResponses[[r]], names(inl$families)), 0L) |> rep(vapply(s, nrow, 0L))
   }), use.names = FALSE)
   args$control.predictor <- list(compute = TRUE, link = lik)
+  # priors of the fixed effects (jsm(prior = ), T54); an inlaOptions entry is merged over it
+  if (length(inl$controlFixed)) args$control.fixed <- inl$controlFixed
 
   args$verbose <- isTRUE(options$verbose)
   checkInlaOptions(options$inlaOptions, options$threads)
@@ -173,11 +175,11 @@ latentHyperRows <- function(inl) {
   effLabel <- function(e) effectLabel(e, inl$naming)
   rows <- list()
   add <- function(.inla, response, parameter, type, short, link = NA, group = NA, effect = NA,
-                  effect2 = NA, block = NA, internal = NA, by = NA)
+                  effect2 = NA, block = NA, internal = NA, by = NA, at = NA, mod = NA)
     rows[[length(rows) + 1L]] <<- data.frame(
       .inla = .inla, response = response, parameter = parameter, type = type, short = short,
       link = link, group = group, effect = effect, effect2 = effect2, block = block,
-      internal = internal, by = by, stringsAsFactors = FALSE)
+      internal = internal, by = by, at = at, mod = mod, stringsAsFactors = FALSE)
   for (r in names(inl$random)) for (i in seq_along(inl$random[[r]])) {
     b <- inl$random[[r]][[i]]
     k <- length(b$effects)
@@ -199,15 +201,25 @@ latentHyperRows <- function(inl) {
   }
   for (sc in inl$scaled) {
     by <- byLabel(sc$by, sc$level)
+    at <- if (is.null(sc$at)) NA_character_ else sc$at
+    mod <- if (is.null(sc$mod)) NA_character_ else sc$mod
     add(paste0("Beta for ", sc$index), sc$out,
-        paste0("gamma (", linkLabel(sc$long, sc$out), if (!is.na(by)) paste0(", ", by), ")"),
-        "association", "beta", link = sc$long, by = by)
+        paste0("gamma (", linkLabel(sc$long, sc$out), variantSuffix(at, by), ")", modSuffix(mod)),
+        "association", "beta", link = sc$long, by = by, at = at, mod = mod)
   }
   bindRows(rows, data.frame(.inla = character(), response = character(), parameter = character(),
                             type = character(), short = character(), link = character(),
                             group = character(), effect = character(), effect2 = character(),
-                            block = integer(), internal = character(), by = character()))
+                            block = integer(), internal = character(), by = character(),
+                            at = character(), mod = character()))
 }
+
+# The `at` / `by` of an association for its label (`, t = 0, g = A`; "" without either), T54.
+variantSuffix <- function(at, by)
+  paste0(ifelse(is.na(at), "", paste0(", ", at)), ifelse(is.na(by), "", paste0(", ", by)))
+
+# The variable of `scaled(x):z` for the label of its coefficient (`:z`; "" without), T54.
+modSuffix <- function(mod) ifelse(is.na(mod), "", paste0(":", mod))
 
 # The rows of latentHyperRows() of one random-effect block (response r, position i in
 # `inl$random[[r]]`): its precisions in effect order (`short == "prec"`), then the correlations.
@@ -226,7 +238,7 @@ fixedFamilyHyper <- function(x, r, short) {
 # Columns of hyperTable() that hyperparameters() drops: the family's / latent term's short
 # name (`prec`, `phi`, `rho`, `beta`, ...), the linked longitudinal response of an association,
 # the group and effect(s) of a random-effect precision / correlation, INLA's row name.
-hyperInternalColumns <- c("short", "link", "group", "effect", "effect2", "by", ".inla")
+hyperInternalColumns <- c("short", "link", "group", "effect", "effect2", "by", "at", "mod", ".inla")
 
 # Hyperparameters in the order of INLA's summary: likelihoods (non-fixed ones),
 # then the latent terms in formula order. Rows are labelled from the model;
@@ -238,7 +250,8 @@ hyperTable <- function(x) {
   n <- if (is.null(sh)) 0L else nrow(sh)
   lab <- data.frame(response = rep(NA_character_, n), parameter = rownames(sh), type = NA_character_,
                     short = NA_character_, link = NA_character_, group = NA_character_,
-                    effect = NA_character_, effect2 = NA_character_, by = NA_character_,
+                    effect = NA_character_, effect2 = NA_character_, by = NA_character_, at = NA_character_,
+                    mod = NA_character_,
                     .inla = if (n) rownames(sh) else character(), stringsAsFactors = FALSE)
   if (n == 0L) return(cbind(lab, statTable(data.frame(mean = numeric(), sd = numeric()))))
   rows <- rownames(sh)
@@ -273,7 +286,7 @@ hyperTable <- function(x) {
   known <- latentHyperRows(inl)
   j <- which(is.na(lab$type) & rows %in% known$.inla)
   k <- match(rows[j], known$.inla)
-  cols <- c("response", "parameter", "type", "short", "link", "group", "effect", "effect2", "by")
+  cols <- c("response", "parameter", "type", "short", "link", "group", "effect", "effect2", "by", "at", "mod")
   lab[j, cols] <- known[k, cols]
   out <- cbind(lab, statTable(sh))
   rownames(out) <- NULL

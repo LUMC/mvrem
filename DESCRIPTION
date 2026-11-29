@@ -1,6 +1,6 @@
 Package: mvrem
 Title: Multivariate Joint Models with INLA
-Version: 0.3.0
+Version: 0.4.0
 Authors@R: c(
     person("Szymon M.", "Kiełbasa", role = c("aut", "cre"), email = "S.M.Kielbasa@lumc.nl"),
     person("Chiara", "Degan", role = c("aut"), email = "C.Degan@lumc.nl"),

@@ -120,9 +120,29 @@ diagramLinks <- function(outs) {
                prior = vapply(o$scaled, function(s) !is.null(s$prior) || length(s$params) > 0L, NA),
                coef = vapply(o$scaled, function(s) if (is.null(s$coef)) NA_real_ else s$coef, 0),
                by = vapply(o$scaled, function(s) if (is.null(s$by)) NA_character_ else s$by, ""),
+               at = vapply(o$scaled, function(s) if (is.null(s$at)) NA_character_ else
+                 paste(names(s$at), "=", vapply(s$at, deparse1, ""), collapse = ", "), ""),
+               mod = vapply(o$scaled, function(s) if (is.null(s$mod)) NA_character_ else s$mod, ""), n = 1L,
                stringsAsFactors = FALSE))
-  bindRows(rows, data.frame(from = character(), to = character(), prior = logical(), coef = numeric(),
-                            by = character(), stringsAsFactors = FALSE))
+  links <- bindRows(rows, data.frame(from = character(), to = character(), prior = logical(),
+                                     coef = numeric(), by = character(), at = character(),
+                                     mod = character(), n = integer(), stringsAsFactors = FALSE))
+  # several terms of one target with different `at` (T54): one arrow naming them
+  key <- paste(links$from, links$to)
+  if (!anyDuplicated(key)) return(links)
+  out <- links[!duplicated(key), , drop = FALSE]
+  for (i in seq_len(nrow(out))) {
+    same <- key == paste(out$from[i], out$to[i])
+    out$n[i] <- sum(same)
+    out$prior[i] <- any(links$prior[same])
+    if (out$n[i] > 1L) {
+      lab <- paste0(ifelse(is.na(links$at[same]), "", links$at[same]),
+                    ifelse(is.na(links$mod[same]), "", paste0(":", links$mod[same])))
+      out$at[i] <- paste(ifelse(lab == "", "main", lab), collapse = "; ")
+    }
+  }
+  rownames(out) <- NULL
+  out
 }
 
 # The geometry of the diagram on the current device (after plot.new()): the text size `cex`
@@ -230,8 +250,10 @@ gammaLabel <- function(link, est) {
   if (!is.null(link$coef) && !is.na(link$coef))
     return(bquote(gamma == .(format(link$coef)) ~ "(fixed)"))
   symbol <- if (link$prior) quote(gamma * "*") else quote(gamma)
-  # scaled(x, by = g) (T54): one gamma per level, the arrow names the variable
+  # scaled(x, by = g) (T54): one gamma per level, the arrow names the variable; several terms of
+  # one target (different `at`): one gamma each, the arrow names their `at`
   if (!is.null(link$by) && !is.na(link$by)) return(bquote(.(symbol)[.(link$by)]))
+  if (!is.null(link$n) && link$n > 1L) return(bquote(.(symbol)[.(link$at)]))
   if (is.null(est)) return(symbol)
   e <- est[est$outcome == link$to & est$longitudinal == link$from, ]
   if (nrow(e) != 1L) return(symbol)

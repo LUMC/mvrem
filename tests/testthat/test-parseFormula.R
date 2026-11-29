@@ -204,6 +204,102 @@ test_that("parseJsmFormula(): `||` blocks are uncorrelated and `site:id` groups 
   expect_equal(deparse1(p$lme4Formula), "y ~ t + (0 + t || site:id) + (1 | site)")
 })
 
+test_that("parseJsmFormula(): `.` is an error (T54)", {
+  expect_error(parseJsmFormula(y ~ . + (1 | id), "long"), "`\\.` is not supported \\(formula for 'y'\\)")
+  expect_error(collectFormulas(list(y ~ . + scaled(x), x ~ t + (1 | id))), "`\\.` is not supported")
+  # a variable whose name contains a dot is a covariate
+  expect_true("t.1" %in% parseJsmFormula(y ~ t.1 + (1 | id), "long")$variables$covariate)
+})
+
+test_that("parseJsmFormula(): the response on its own right-hand side is an error (T54)", {
+  expect_error(parseJsmFormula(x ~ x + (1 | id), "long"),
+               "response 'x' is also used on the right-hand side of its own formula")
+  expect_error(parseJsmFormula(log(x) ~ t + (1 | x), "long"), "response 'x'")
+  expect_error(parseJsmFormula(x | weights(x) ~ t, "long"), "response 'x'")
+  expect_error(parseJsmFormula(x ~ t + re(0 + x | id), "long"), "response 'x'")
+})
+
+test_that("parseJsmFormula(): an effect in two blocks of the same group is an error (T54)", {
+  expect_error(parseJsmFormula(x ~ t + (1 | id) + (1 | id), "long"),
+               "Random effect\\(s\\) `\\(Intercept\\)` of group 'id' given in more than one block \\(formula for 'x'\\)")
+  expect_error(parseJsmFormula(x ~ t + re(1 | id) + (1 + t | id), "long"), "`\\(Intercept\\)` of group 'id'")
+  expect_error(parseJsmFormula(x ~ t + (0 + t | id) + (t || id), "long"), "`t` of group 'id'")
+  # distinct effects of one group, or one effect of distinct groups, are fine
+  expect_length(parseJsmFormula(x ~ t + (0 + t | id) + (1 | id), "long")$re, 2L)
+  expect_length(parseJsmFormula(x ~ t + (1 | id) + (1 | site) + (1 | site:id), "long")$re, 3L)
+})
+
+test_that("parseJsmFormula(): extra arguments of re() / scaled() must be f() arguments (T54)", {
+  skip_if_not(hasInla())
+  expect_error(parseJsmFormula(x ~ t + re(1 | id, modle = "iid"), "long"),
+               "Unknown argument\\(s\\) of re\\(\\): `modle` \\(formula for 'x'\\).*did you mean `model`")
+  expect_error(parseJsmFormula(y ~ t + scaled(x, hyperr = list()), "out"),
+               "Unknown argument\\(s\\) of scaled\\(\\): `hyperr`.*`prior`, `coef`, `at`, `by`.*did you mean `hyper`")
+  p <- parseJsmFormula(x ~ t + re(1 | id, model = "iid", constr = TRUE), "long")
+  expect_equal(p$re[[1L]]$params, list(model = "iid", constr = TRUE))
+  # without INLA the names are not checked
+  local_mocked_bindings(hasInla = function() FALSE)
+  expect_equal(parseJsmFormula(x ~ t + re(1 | id, modle = 1), "long")$re[[1L]]$params, list(modle = 1))
+})
+
+test_that("collectFormulas(): an outcome as covariate of an equation it is linked to is an error (T54)", {
+  expect_error(collectFormulas(list(y ~ t + scaled(x), x ~ t + y + (1 | id))),
+               "'y' is an outcome linked to 'x' \\(scaled\\(x\\)\\), so it cannot be a covariate of the formula for 'x'")
+  expect_error(collectFormulas(list(y ~ 1 + scaled(eta), latent(eta) ~ 1 + scaled(x), x ~ t + (1 | y))),
+               "'y' is an outcome linked to 'x' \\(scaled\\(eta\\) through latent\\(eta\\)\\)")
+  expect_error(collectFormulas(list(y ~ 1 + scaled(eta), latent(eta) ~ 1 + y + scaled(x), x ~ t + (1 | id))),
+               "linked to 'eta' \\(scaled\\(eta\\)\\)")
+  # the marker's response as a covariate of the outcome, or another outcome in a marker: allowed
+  expect_silent(collectFormulas(list(y ~ t + x + scaled(x), x ~ t + (1 | id))))
+  expect_silent(collectFormulas(list(y ~ t + scaled(x), z ~ t + scaled(w), x ~ t + z + (1 | id),
+                                     w ~ t + (1 | id))))
+})
+
+test_that("collectFormulas(): outcome(name = variable) names the response (T54: competing risks)", {
+  f <- collectFormulas(list(outcome(death = time) | event(cause == 1) ~ 1 + scaled(x),
+                            outcome(relapse = time) | event(cause == 2) ~ 1 + scaled(x),
+                            x ~ t + (1 | id)),
+                       family = list(death = "exponentialsurv", relapse = "exponentialsurv"))
+  expect_named(f$out, c("death", "relapse"))
+  expect_identical(f$out$death$source, "time")
+  expect_identical(f$out$death$lhs, "death")
+  expect_identical(deparse1(f$out$relapse$aux$event), "cause == 2")
+  expect_null(f$long$x$source)
+  # inputs inside, transformations keep the name inside, a name equal to the variable changes nothing
+  g <- collectFormulas(list(outcome(ly = log(y)) ~ scaled(x), outcome(k2 = k | trials(n)) ~ 1,
+                            outcome(z = z) ~ 1, x ~ t + (1 | id)), family = list(k2 = "binomial"))
+  expect_identical(g$out$ly$lhs, "log(ly)")
+  expect_identical(g$out$k2$source, "k")
+  expect_null(g$out$z$source)
+  expect_error(collectFormulas(list(outcome(`a b` = y) ~ scaled(x), x ~ t + (1 | id))), "not a syntactic name")
+  # without names two formulae of one variable stay an error
+  expect_error(collectFormulas(list(time | event(cause == 1) ~ 1 + scaled(x),
+                                    time | event(cause == 2) ~ 1 + scaled(x), x ~ t + (1 | id))),
+               "defined more than once: time")
+})
+
+test_that("collectFormulas(): scaled(x):z is an association varying with z (T54)", {
+  f <- collectFormulas(list(y ~ 1 + z + scaled(x) + scaled(x):z + age:scaled(x, at = list(t = 0)), x ~ t + (1 | id)))
+  sc <- f$out$y$scaled
+  expect_identical(vapply(sc, function(s) if (is.null(s$mod)) "" else s$mod, ""), c("", "z", "age"))
+  expect_true(all(c("z", "age") %in% f$out$y$variables$covariate))
+  expect_identical(scaledLabel(sc[[2L]]), "x:z")
+  expect_identical(deparse1(f$out$y$lme4Formula), "y ~ 1 + z")
+  expect_error(collectFormulas(list(y ~ scaled(x):z + scaled(x):z, x ~ t + (1 | id))), "more than once for: x")
+  expect_error(collectFormulas(list(y ~ scaled(x, by = g):z, x ~ t + (1 | id))), "`by` and an interaction cannot be combined")
+  expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) ~ scaled(x):z, x ~ t + (1 | id))),
+               "only allowed in outcome formulae")
+  expect_error(collectFormulas(list(y ~ scaled(eta):z, latent(eta) ~ scaled(x), x ~ t + (1 | id))),
+               "an interaction is available for longitudinal targets only")
+  # other nested uses stay errors
+  expect_error(collectFormulas(list(y ~ scaled(x):I(z^2), x ~ t + (1 | id))), "must be top-level terms")
+})
+
+test_that("collectFormulas(): a latent equation without an outcome says so (T54)", {
+  expect_error(collectFormulas(list(latent(eta) ~ 1 + scaled(x), x ~ t + (1 | id))),
+               "not named in any scaled\\(\\) term of an outcome: eta.*\\(the model has no outcome formula\\)")
+})
+
 test_that("parseJsmFormula(): nested grouping `a/b` is an error giving one block per level (T54)", {
   expect_error(parseJsmFormula(y ~ t + (1 | site/id), "long"),
                "Nested grouping `site/id`.*'y'.*`\\(1 \\| site\\) \\+ \\(1 \\| site:id\\)`")
@@ -223,7 +319,7 @@ test_that("parseJsmFormula(): random-effect covariates are covariates even witho
 
 test_that("parseJsmFormula(): the lme4 formula is accepted by lme4::lmer()", {
   skip_if_not_installed("lme4")
-  p <- parseJsmFormula(Reaction ~ Days + re(Days | Subject, foo = 2), part = "long")
+  p <- parseJsmFormula(Reaction ~ Days + re(Days | Subject, constr = TRUE), part = "long")
   fit <- lme4::lmer(p$lme4Formula, data = lme4::sleepstudy)
   expect_s4_class(fit, "merMod")
 })
@@ -246,9 +342,9 @@ test_that("parseJsmFormula(): re() with only a prior has an empty (unnamed) para
 })
 
 test_that("parseJsmFormula(): re() parameter names are not data variables", {
-  p <- parseJsmFormula(y ~ t + re(1 | id, a = 1, hyper = list(prec = list(initial = 2))), "long")
+  p <- parseJsmFormula(y ~ t + re(1 | id, constr = TRUE, hyper = list(prec = list(initial = 2))), "long")
   expect_equal(p$variables$covariate, "t")
-  expect_false(any(c("a", "hyper", "prec") %in% unlist(p$variables)))
+  expect_false(any(c("constr", "hyper", "prec") %in% unlist(p$variables)))
 })
 
 test_that("parseJsmFormula(): the first argument of re() must be an unnamed bar term", {
@@ -282,13 +378,13 @@ test_that("parseJsmFormula(): extra arguments are evaluated in the formula's env
     myPrior <- pcSd(2, 0.05)
     myCoef <- normalCoef(1, 2)
     myHyper <- list(prec = list(initial = 3))
-    y ~ t + re(1 | id, prior = myPrior, hyper = myHyper) + scaled(x1, prior = myCoef, k = myHyper)
+    y ~ t + re(1 | id, prior = myPrior, hyper = myHyper) + scaled(x1, prior = myCoef, hyper = myHyper)
   }
   p <- parseJsmFormula(mk(), "out")
   expect_equal(p$re[[1]]$prior, pcSd(2, 0.05))
   expect_equal(p$re[[1]]$params, list(hyper = list(prec = list(initial = 3))))
   expect_equal(p$scaled[[1]]$prior, normalCoef(1, 2))
-  expect_equal(p$scaled[[1]]$params, list(k = list(prec = list(initial = 3))))
+  expect_equal(p$scaled[[1]]$params, list(hyper = list(prec = list(initial = 3))))
   # also through collectFormulas()
   f <- collectFormulas(list(mk(), x1 ~ t + (1 | id)))
   expect_equal(f$out$y$re[[1]]$prior, pcSd(2, 0.05))
@@ -310,11 +406,11 @@ test_that("parseJsmFormula(): scaled() terms are collected in order with prior a
 })
 
 test_that("parseJsmFormula(): scaled() is dropped from both formulae; targets and params are not variables", {
-  p <- parseJsmFormula(y ~ t + scaled(x1, k = 2), "out")
+  p <- parseJsmFormula(y ~ t + scaled(x1, constr = TRUE), "out")
   expect_equal(deparse1(p$lme4Formula), "y ~ t")
   expect_equal(deparse1(p$fixedFormula), "y ~ t")
   expect_equal(p$variables$covariate, "t")
-  expect_false(any(c("x1", "k") %in% unlist(p$variables)))
+  expect_false(any(c("x1", "constr") %in% unlist(p$variables)))
 })
 
 test_that("parseJsmFormula(): a long formula has no `scaled` element, an outcome without scaled() an empty list", {
@@ -362,8 +458,12 @@ test_that("collectFormulas(): `at` sets covariates of a longitudinal target, in 
                "not a covariate of x \\(it has none\\)")
   expect_error(collectFormulas(list(y ~ scaled(eta, at = list(t = 0)), latent(eta) ~ t + scaled(x),
                                     x ~ t + (1 | id))), "'eta' is a latent equation")
-  expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x, at = list(t = 0)),
-                                    x ~ t + (1 | id))), "not available in latent equations yet")
+  # in a latent equation (T54): its points need only the variables `at` does not set
+  f <- collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x, at = list(t = 0)), x ~ t + (1 | id)))
+  expect_identical(latentVariables(f$latent$eta, f$long), "id")
+  expect_identical(f$out$y$linkVariables, "id")
+  expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x, at = list(id = 1)),
+                                    x ~ t + (1 | id))), "sets `id`, not a covariate of x")
   # link variables: `t` set by `at` is not needed in the outcome data; variables of its expression are
   f <- collectFormulas(list(y ~ scaled(x, at = list(t = 0)), x ~ t + (1 | id)))
   expect_identical(f$out$y$linkVariables, "id")
@@ -484,7 +584,7 @@ test_that("collectFormulas(): parses the reference model specification", {
   res <- collectFormulas(
     list(z ~ 1 + t + (1 + t | id) + scaled(x1),
       y ~ 1 + t + re(1 + t | id, hyper = myHyper) +
-        scaled(x1, hyper = list(beta = list(initial = 1))) + scaled(x2) + scaled(x3), x1 ~ 1 + t + re(0 + t | id, a = 1) + re(1 | id),
+        scaled(x1, hyper = list(beta = list(initial = 1))) + scaled(x2) + scaled(x3), x1 ~ 1 + t + re(0 + t | id, constr = TRUE) + re(1 | id),
       x2 ~ 1 + t + re(1 + t | id),
       x3 ~ 1 + t + re(1 + t || id)))
   expect_named(res$out, c("z", "y"))
@@ -499,7 +599,7 @@ test_that("collectFormulas(): parses the reference model specification", {
   expect_equal(res$out$z$re[[1]]$params, list())
   expect_equal(res$out$y$re[[1]]$params, list(hyper = myHyper))
   expect_length(res$long$x1$re, 2)
-  expect_equal(res$long$x1$re[[1]]$params, list(a = 1))
+  expect_equal(res$long$x1$re[[1]]$params, list(constr = TRUE))
   expect_true(res$long$x2$re[[1]]$correlated)
   expect_false(res$long$x3$re[[1]]$correlated)
   # the links of an outcome are its scaled() terms, in the order written

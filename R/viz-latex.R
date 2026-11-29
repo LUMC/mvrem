@@ -86,6 +86,8 @@ latexEquation.default <- function(x, data = NULL, ...) {
     uDist <- character()
     for (o in c(x$out, latent)) for (s in o$scaled) {
       if (s$target %in% names(latent)) next      # the latent's own line defines its field
+      # several terms of one target (different `at`, T54) share one zero field: one line
+      if (!identical(scaledTermsOf(o, s$target)[[1L]], s)) next
       l <- x$long[[s$target]]
       u <- uSymbol(l, o$response, obs = NULL)
       eta <- latexFormula(l, dfs[[l$response]], obs = NULL)$eta
@@ -141,9 +143,11 @@ uTag <- function(long, out) paste0(latexName(long), " \\to ", latexName(out))
 latentLatexTargets <- function(latent, long) {
   lapply(latent, function(p) {
     tg <- long[scaledTargets(p)]
-    p$variables$group <- unique(c(p$variables$group, unlist(lapply(tg, function(l) l$variables$group))))
-    p$variables$covariate <- unique(c(p$variables$covariate,
-                                      unlist(lapply(tg, function(l) l$variables$covariate))))
+    # the field's variables (latentVariables(): without covariates a target's `at` sets, T54)
+    vars <- latentVariables(p, long)
+    grp <- unique(c(p$variables$group, unlist(lapply(tg, function(l) l$variables$group))))
+    p$variables$group <- intersect(grp, vars)
+    p$variables$covariate <- setdiff(vars, grp)
     p$latentField <- TRUE
     p
   })
@@ -221,9 +225,16 @@ latexFormula <- function(p, df, obs = "i", longs = NULL) {
     l <- if (!is.null(longs[[s$target]])) longs[[s$target]] else s$target
     # T54: with `by`, one coefficient per level of the by variable at the outcome row
     byIdx <- if (!is.null(s$by)) paste0(",\\mathrm{", escapeLatex(s$by), "}", if (!is.null(obs)) paste0("[", obs, "]"))
-    gamma <- annot(paste0("\\gamma_{", latexName(r), ",", latexName(s$target), byIdx, "}"),
-                   annotKey("assoc", r, s$target))
-    terms <- c(terms, paste0(gamma, "\\,", uSymbol(l, r, obs, s$at)))
+    # several terms of one target (different `at`, T54): numbered in the order written;
+    # `scaled(x):z`: the coefficient indexed by z, the term multiplied by z
+    same <- Filter(function(z) identical(z$mod, s$mod), scaledTermsOf(p, s$target))
+    k <- which(vapply(same, identical, NA, s))
+    kIdx <- if (length(same) > 1L) paste0(",", k)
+    modIdx <- if (!is.null(s$mod)) paste0(",", latexName(s$mod))
+    gamma <- annot(paste0("\\gamma_{", latexName(r), ",", latexName(s$target), kIdx, modIdx, byIdx, "}"),
+                   assocKey(r, s$target, atLabel(s), mod = if (is.null(s$mod)) NA else s$mod))
+    modVar <- if (!is.null(s$mod)) paste0("\\,", columnLatex(s$mod, df, obs))
+    terms <- c(terms, paste0(gamma, modVar, "\\,", uSymbol(l, r, obs, s$at)))
     dist <- c(dist, coefPriorLatex(s$prior, gamma))
   }
 
@@ -510,22 +521,41 @@ lookupContext <- function(x) {
 # Lookup entries of the fixed effects (`fixed|r|col`), from fixedEffects().
 fixedEntries <- function(x, ctx) {
   fe <- fixedEffects(x)
-  entriesOver(seq_len(nrow(fe)), function(i) annotKey("fixed", fe$response[i], fe$term[i]), function(i)
+  # jsm(prior = ) (T54): the term's prior in the note (none with INLA's default)
+  priorOf <- function(r, term) {
+    pr <- ctx$eqs[[r]]$fixedPrior
+    if (inherits(pr, "mvremPrior")) pr else pr[[term]]
+  }
+  entriesOver(seq_len(nrow(fe)), function(i) annotKey("fixed", fe$response[i], fe$term[i]), function(i) {
+    pr <- priorOf(fe$response[i], fe$term[i])
     estEntry(paste0("fixed effect of ", ctx$effLabel(fe$term[i]), " in ", fe$response[i]),
-             fe$mean[i], fe$sd[i], fe$q0.025[i], fe$q0.975[i]))
+             fe$mean[i], fe$sd[i], fe$q0.025[i], fe$q0.975[i],
+             note = if (!is.null(pr)) priorNote(pr))
+  })
 }
+
+# The key of an association (`assoc|out|long`), with its `at` / `by` level when given (T54).
+assocKey <- function(out, long, at = NA, by = NA, mod = NA)
+  do.call(annotKey, as.list(c("assoc", out, long, if (!is.na(at)) at, if (!is.na(by)) by,
+                              if (!is.na(mod)) paste0(":", mod))))
 
 # Lookup entries of the associations (`assoc|out|long`), from associations(), noting the prior.
 associationEntries <- function(x, ctx) {
   a <- associations(x)
-  # a `by` coefficient (T54) is keyed by its level too: the symbol of the equation is not one of them
-  by <- if (is.null(a$by)) rep(NA_character_, nrow(a)) else a$by
-  entriesOver(seq_len(nrow(a)), function(i)
-    if (is.na(by[i])) annotKey("assoc", a$outcome[i], a$longitudinal[i])
-    else annotKey("assoc", a$outcome[i], a$longitudinal[i], by[i]), function(i) {
-    sc <- Filter(function(s) s$target == a$longitudinal[i], ctx$eqs[[a$outcome[i]]]$scaled)
+  # a `by` coefficient (T54) is keyed by its level too: the symbol of the equation is not one of them;
+  # several terms of one target are keyed by their `at`
+  na <- rep(NA_character_, nrow(a))
+  by <- if (is.null(a$by)) na else a$by
+  at <- if (is.null(a$at)) na else a$at
+  mod <- if (is.null(a$interaction)) na else a$interaction
+  entriesOver(seq_len(nrow(a)), function(i) assocKey(a$outcome[i], a$longitudinal[i], at[i], by[i], mod[i]),
+              function(i) {
+    sc <- Filter(function(s) s$target == a$longitudinal[i] && identical(atLabel(s), at[i]) &&
+                   identical(if (is.null(s$mod)) NA_character_ else s$mod, mod[i]),
+                 ctx$eqs[[a$outcome[i]]]$scaled)
     pr <- if (length(sc)) sc[[1L]]$prior
-    estEntry(paste0("association gamma (", linkLabel(a$longitudinal[i], a$outcome[i]), ")"),
+    estEntry(paste0("association gamma (", linkLabel(a$longitudinal[i], a$outcome[i]),
+                    variantSuffix(at[i], by[i]), ")", modSuffix(mod[i])),
              a$mean[i], a$sd[i], a$q0.025[i], a$q0.975[i],
              note = if (is.null(pr)) paste0(priorNote(defaultCoefPrior()), " (default)") else priorNote(pr))
   })

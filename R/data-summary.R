@@ -56,11 +56,12 @@ summarizeData <- function(forms, data = NULL) {
   }
 
   zeroRows <- list()
-  for (o in forms$out) for (s in o$scaled) {
+  for (o in forms$out) for (target in unique(scaledTargets(o))) {
     # a latent equation (E38) is evaluated at its variables and those of its targets
-    l <- c(forms$long, latentParts(forms))[[s$target]]
+    l <- c(forms$long, latentParts(forms))[[target]]
     vars <- linkedVariables(l, forms$long)
-    pd <- linkData(o, s, prep$out[[o$response]])
+    # several scaled() terms of one target (different `at`, T54): the union of their rows
+    pd <- linkDataAll(o, target, prep$out[[o$response]])
     combos <- unique(pd[, vars, drop = FALSE])
     zeroRows[[length(zeroRows) + 1L]] <- data.frame(
       long = l$response, out = o$response, vars = paste(vars, collapse = ", "),

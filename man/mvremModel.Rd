@@ -12,8 +12,11 @@
 \alias{inlaArguments}
 \alias{inlaFit}
 \alias{fixedEffects}
+\alias{fixedEffects.mvremModel}
 \alias{hyperparameters}
+\alias{hyperparameters.mvremModel}
 \alias{associations}
+\alias{associations.mvremModel}
 \alias{update.mvremModel}
 \alias{modelResponses}
 \title{Accessing a fitted (or only constructed) model}
@@ -38,9 +41,15 @@ inlaFit(x, ...)
 
 fixedEffects(x, ...)
 
+\method{fixedEffects}{mvremModel}(x, response = NULL, ...)
+
 hyperparameters(x, ...)
 
+\method{hyperparameters}{mvremModel}(x, response = NULL, ...)
+
 associations(x, ...)
+
+\method{associations}{mvremModel}(x, response = NULL, ...)
 
 \method{update}{mvremModel}(object, ..., evaluate = TRUE)
 
@@ -52,6 +61,10 @@ modelResponses(x, ...)
 \item{...}{Further arguments of the methods.}
 
 \item{n}{Number of rows of each part of the stacked data (default: all).}
+
+\item{response}{Names of the responses to show (default: all): \code{fixedEffects()} and
+\code{hyperparameters()} keep the rows of these responses, \code{associations()} the links whose
+outcome or longitudinal response is one of them.}
 
 \item{object}{An \code{mvremModel}.}
 

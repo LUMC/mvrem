@@ -12,8 +12,13 @@
 #' and marker may be measured at different times). `scaled(x, at = list(t = 0))` sets covariates
 #' of `x` to other values: a constant (the marker at baseline; the outcome data then need no `t`),
 #' or an expression of the outcome's data (`at = list(t = t - 1)`: one visit earlier;
-#' `at = list(t = tEntry)` with a column `tEntry`). Only in outcome formulae, for a longitudinal
-#' target. `scaled(x, by = arm)` estimates one association coefficient per level of the
+#' `at = list(t = tEntry)` with a column `tEntry`). In outcome and latent formulae, for a longitudinal
+#' target; one marker may be named in several `scaled()` terms with different `at`
+#' (`scaled(x, at = list(t = 2)) + scaled(x, at = list(t = 6))`: one coefficient per landmark).
+#' `scaled(x):z` (outcome formulae, longitudinal targets) adds \eqn{\gamma_z z u}: with `scaled(x)`
+#' the association is \eqn{\gamma + \gamma_z z}, varying with the numeric variable `z` of the
+#' outcome data (for a categorical one use `by`).
+#' `scaled(x, by = arm)` estimates one association coefficient per level of the
 #' categorical variable `arm` of the outcome data (each row uses its level's coefficient; with
 #' the main effect `arm` in the formula, as an interaction); outcome formulae only. Further arguments of `scaled(x, ...)` set non-default
 #' parameters of the association. Every longitudinal response must be named in
@@ -25,7 +30,12 @@
 #' `scaled()` term is an outcome, a formula without one is longitudinal and must
 #' be the target of some `scaled()` term (see [splitFormulas()]). An outcome
 #' without a `scaled()` term is marked on the left-hand side: `outcome(z) ~ ...`
-#' (also `outcome(log(z)) ~ ...`, `outcome(k) | trials(n) ~ ...`). Within each
+#' (also `outcome(log(z)) ~ ...`, `outcome(k) | trials(n) ~ ...`). A name inside `outcome()`
+#' names the response: `outcome(death = time) | event(cause == 1) ~ ...` is the response `death`,
+#' a copy of the variable `time`, so that two outcomes may use one variable (competing risks:
+#' `outcome(relapse = time) | event(cause == 2) ~ ...` next to it; each is a cause-specific hazard,
+#' the other cause censoring it). The name is used wherever a response name is (`data` and `family`
+#' lists, results); a column of that name in the data must not contradict it. Within each
 #' part the formulae keep the order given; `order` records the order of all
 #' formulae as passed, which every result of a model follows (see
 #' [modelResponses()]).
@@ -49,6 +59,11 @@
 #'   defaults ([inlaFamily()] for likelihoods without a constructor; names are
 #'   validated when INLA is installed). Responses not listed get
 #'   [gaussianFamily()].
+#' @param prior Priors of the fixed effects (T54): a named list (names = responses, also latent
+#'   equations) whose elements are a [normalCoef()] (every fixed effect of that response) or a named
+#'   list of them, named by term as [fixedEffects()] names the rows (`"(Intercept)"`, `"t"`, `"armB"`),
+#'   e.g. `list(y = list(t = normalCoef(0, 1)), x = normalCoef(0, 100))`. Fixed effects without one
+#'   keep INLA's default, a normal with mean 0 and precision 0.001 (SD about 31.6).
 #' @return A list with elements `out` and `long`, each a list named by response
 #'   variable, whose elements are the result of [parseJsmFormula()] with an
 #'   added `family` (an `mvremFamily` object; `trials()` / `exposure()` / `event()` / `weights()` on the
@@ -64,7 +79,7 @@
 #'   response names in the order the formulae were passed.
 #' @family pipeline steps
 #' @export
-collectFormulas <- function(form = NULL, family = NULL) {
+collectFormulas <- function(form = NULL, family = NULL, prior = NULL) {
   checkNotPairStyle(family, "family")
   if (is.null(form))
     stop("No model formulae: give `form`, one list of the outcome and longitudinal formulae.",
@@ -88,12 +103,17 @@ collectFormulas <- function(form = NULL, family = NULL) {
 
   checkScaledTargets(out, long, latent)
   checkScaledAt(out, long, latent)
+  checkOutcomeCovariates(out, long, latent)
   latent <- lapply(latent, addLinkVariables, long = long, latent = latent)
   out <- lapply(out, addLinkVariables, long = long, latent = latent)
   fams <- attachFamilies(out, long, family, latent)
   out <- fams$out
   long <- fams$long
   latent <- fams$latent
+  pri <- attachFixedPriors(list(out = out, long = long, latent = latent), prior)
+  out <- pri$out
+  long <- pri$long
+  latent <- pri$latent
 
   # the order in which the formulae were passed: every result of a model follows it
   # (modelResponses())
@@ -143,15 +163,25 @@ checkScaledTargets <- function(out, long, latent = list()) {
       stop("scaled() in formula for '", o$response, "' refers to unknown longitudinal ",
            "response(s): ", paste(bad, collapse = ", "), call. = FALSE)
     }
-    dupT <- unique(targets[duplicated(targets)])
+    # T54: one marker may be linked several times with different `at` (two landmark ages)
+    keys <- paste(targets, vapply(o$scaled, function(s) deparse1(s$at), ""),
+                  vapply(o$scaled, function(s) if (is.null(s$mod)) "" else s$mod, ""))
+    dupT <- unique(targets[duplicated(keys)])
     if (length(dupT))
       stop("scaled() in formula for '", o$response, "' is given more than once for: ",
-           paste(dupT, collapse = ", "), call. = FALSE)
+           paste(dupT, collapse = ", "), " (several scaled() terms of one target need different `at`).",
+           call. = FALSE)
   }
   if (isSingleLongitudinal(c(out, long, latent))) return(invisible())
   if (length(out) == 1L && !length(long) && !length(latent) && !length(out[[1L]]$scaled))
     stop("A model of one formula is a longitudinal model: write it without outcome(), as `",
          out[[1L]]$lhs, " ~ ...`.", call. = FALSE)
+  unused <- setdiff(names(latent), unlist(lapply(out, scaledTargets)))
+  if (length(unused))
+    stop("Latent equation(s) not named in any scaled() term of an outcome: ",
+         paste(unused, collapse = ", "), ". Link each to an outcome, e.g. y ~ 1 + scaled(",
+         unused[1L], ")", if (!length(out)) " (the model has no outcome formula)", ".",
+         call. = FALSE)
   if (!any(vapply(out, function(o) length(o$scaled) > 0L, NA)))
     stop("No scaled() term in the outcome formulae: at least one is required to link an ",
          "outcome to a longitudinal response, e.g. y ~ t + scaled(x1) with x1 ~ t + (1 | id).",
@@ -161,11 +191,24 @@ checkScaledTargets <- function(out, long, latent = list()) {
     stop("Longitudinal response(s) not named in any scaled() term: ",
          paste(unlinked, collapse = ", "), ". Every longitudinal equation must be linked to an ",
          "outcome, e.g. y ~ t + scaled(", unlinked[1L], ").", call. = FALSE)
-  unused <- setdiff(names(latent), unlist(lapply(out, scaledTargets)))
-  if (length(unused))
-    stop("Latent equation(s) not named in any scaled() term of an outcome: ",
-         paste(unused, collapse = ", "), ". Link each to an outcome, e.g. y ~ 1 + scaled(",
-         unused[1L], ").", call. = FALSE)
+  invisible()
+}
+
+# An outcome must not be a covariate of an equation it is linked to (T54), directly
+# (`y ~ scaled(x)` with `x ~ t + y`) or through a latent equation (`y ~ scaled(eta)`,
+# `latent(eta) ~ scaled(x)`, `x ~ t + y`): the marker would be explained by the outcome it predicts.
+checkOutcomeCovariates <- function(out, long, latent = list()) {
+  for (o in out) for (t in scaledTargets(o)) {
+    via <- if (t %in% names(latent)) t
+    for (f in c(if (is.null(via)) t else c(t, scaledTargets(latent[[t]])))) {
+      p <- c(long, latent)[[f]]
+      if (is.null(p) || !o$response %in% unlist(p$variables[c("covariate", "group", "aux")])) next
+      stop("'", o$response, "' is an outcome linked to '", f, "' (scaled(", t, ")",
+           if (!is.null(via) && f != via) paste0(" through latent(", via, ")"), "), so it cannot be ",
+           "a covariate of the formula for '", f, "': the equation would be explained by the outcome ",
+           "it predicts.", call. = FALSE)
+    }
+  }
   invisible()
 }
 
@@ -180,8 +223,13 @@ isSingleLongitudinal <- function(parsed)
 linkedVariables <- function(p, long, latent = list()) {
   own <- unlist(p$variables[c("group", "covariate")], use.names = FALSE)
   if (p$part != "latent") return(unique(own))
-  unique(c(own, unlist(lapply(long[scaledTargets(p)], linkedVariables, long = long),
-                       use.names = FALSE)))
+  # a latent equation is evaluated at its own and its targets' variables; a covariate a target's
+  # `at` sets comes from its expression instead (T54)
+  tv <- lapply(p$scaled, function(s) {
+    v <- linkedVariables(long[[s$target]], long)
+    c(setdiff(v, names(s$at)), atVariables(p, s, c(v, own)))
+  })
+  unique(c(own, unlist(tv, use.names = FALSE)))
 }
 
 # An outcome's (or latent equation's) `linkVariables`: the groups and covariates of its
@@ -233,6 +281,31 @@ attachFamilies <- function(out, long, family, latent = list()) {
 # The pair style (outcome and longitudinal lists as the first two arguments) was removed in
 # 0.3.0: formulae in the second argument (`data` of jsm(), `family` of collectFormulas()) are
 # such a call.
+# `prior` of collectFormulas() / jsm() (T54): per response a normalCoef() for all its fixed effects
+# or a named list of them by term; stored as `fixedPrior` of the parsed formula (the term names
+# are checked against the design columns by buildInlaFormula()).
+attachFixedPriors <- function(parts, prior) {
+  if (is.null(prior)) return(parts)
+  isCoef <- function(p) inherits(p, "mvremPrior") && p$target == "coef"
+  if (!isNamedList(prior))
+    stop("`prior` must be a named list by response, e.g. list(y = list(t = normalCoef(0, 1))).",
+         call. = FALSE)
+  resp <- unlist(lapply(parts, names), use.names = FALSE)
+  bad <- setdiff(names(prior), resp)
+  if (length(bad))
+    stop("`prior` names do not match any response: ", paste(bad, collapse = ", "), call. = FALSE)
+  for (r in names(prior)) {
+    pr <- prior[[r]]
+    ok <- isCoef(pr) || (isNamedList(pr) && all(vapply(pr, isCoef, NA)))
+    if (!ok)
+      stop("`prior` for '", r, "' must be normalCoef() (all its fixed effects) or a named list of ",
+           "normalCoef() by term, e.g. list(t = normalCoef(0, 1)).", call. = FALSE)
+    part <- names(parts)[vapply(parts, function(p) r %in% names(p), NA)][1L]
+    parts[[part]][[r]]$fixedPrior <- pr
+  }
+  parts
+}
+
 checkNotPairStyle <- function(x, arg) {
   isForm <- function(f) inherits(f, "formula")
   if (isForm(x) || (is.list(x) && !is.data.frame(x) && length(x) && all(vapply(x, isForm, NA))))
@@ -415,8 +488,14 @@ collectVariables <- function(lhs, fixed, re, aux) {
 #'   Student-t, gamma, beta and [inlaFamily()]). Random effects may be given in lme4
 #'   notation, `(1 + t | id)`, or as `re(1 + t | id, ...)` where `...` holds extra
 #'   (named) parameters, e.g. `prior = pcSd(u = 1)` (see [priors]); `||` makes the effects
-#'   uncorrelated; the group is a variable or an interaction `site:id` (lme4's nesting
-#'   `site/id` is an error: write `(1 | site) + (1 | site:id)`). Data-dependent terms
+#'   uncorrelated, every design column on its own: also the levels of a factor, `(0 + g || id)`
+#'   (lme4 keeps a factor's columns correlated); the group is a variable or an interaction
+#'   `site:id` (lme4's nesting `site/id` is an error: write `(1 | site) + (1 | site:id)`). An
+#'   effect may appear in one block per group (`(1 | id) + (0 + t | id)`, not
+#'   `(1 | id) + (1 + t | id)`). Numeric group levels are in numeric order (relevant for a
+#'   structured model such as `re(1 | week, model = "rw1")`, whose k-th level is position k).
+#'   With INLA installed, extra arguments of `re()` / `scaled()` that `INLA::f()` does not take
+#'   are an error. `.` and the response on its own right-hand side are errors. Data-dependent terms
 #'   (`scale(t)`, `poly(t, 2)`, `splines::ns(t, 2)`) keep the centring, scaling and knots of the
 #'   response's own data wherever the formula is evaluated (link rows, predictions). Outcome
 #'   formulae may contain `scaled(x, ...)` terms, with `prior = normalCoef(...)`
@@ -477,6 +556,10 @@ parseJsmFormula <- function(formula, part = c("out", "long", "latent")) {
   if (length(response) != 1L)
     stop("The left-hand side of a formula must contain exactly one variable (found '",
          lhs, "').", call. = FALSE)
+  # T54: `.` (all other columns) has no meaning when one data frame serves several formulae
+  if ("." %in% all.names(formula[[3L]]))
+    stop("`.` is not supported (formula for '", response, "'): the data serve several formulae, ",
+         "so list the covariates of each.", call. = FALSE)
   terms <- flattenTerms(formula[[3L]])
 
   keep <- list()
@@ -499,6 +582,17 @@ parseJsmFormula <- function(formula, part = c("out", "long", "latent")) {
         stop("scaled() is only allowed in outcome and latent formulae (found in formula for '",
              response, "').", call. = FALSE)
       scaled[[length(scaled) + 1L]] <- parseScaled(e, env, response)
+    } else if (!is.null(si <- scaledInteraction(e))) {
+      # T54: `scaled(x):z` = an association varying with the numeric variable z (gamma_z * z * u)
+      if (part != "out")
+        stop("`", deparse1(e), "` is only allowed in outcome formulae (formula for '", response, "').",
+             call. = FALSE)
+      s <- parseScaled(si$scaled, env, response)
+      if (!is.null(s$by))
+        stop("`", deparse1(e), "`: `by` and an interaction cannot be combined (formula for '",
+             response, "').", call. = FALSE)
+      s$mod <- si$mod
+      scaled[[length(scaled) + 1L]] <- s
     } else if (isBar(inner)) {
       checkNestedGroup(inner, response)
       re[[length(re) + 1L]] <- makeReBlock(inner, list())
@@ -533,10 +627,31 @@ parseJsmFormula <- function(formula, part = c("out", "long", "latent")) {
     variables = collectVariables(responseExpr, fixed, re, lhsParts$aux),
     re = re
   )
+  # the variables of `scaled(x):z` are covariates of the outcome (in its data)
+  mods <- unlist(lapply(scaled, `[[`, "mod"))
+  res$variables$covariate <- union(res$variables$covariate, mods)
+  # T54: `x ~ x`, `x ~ t + (1 | x)`, `x | weights(x) ~ ...`
+  self <- intersect(response, unlist(res$variables[c("covariate", "group", "aux")]))
+  if (length(self))
+    stop("The response '", response, "' is also used on the right-hand side of its own formula (`",
+         deparse1(formula), "`).", call. = FALSE)
+  checkDuplicateEffects(re, response)
+  # T54: `outcome(death = time) ~ ...`: the data column the response `death` is copied from
+  if (!is.null(lhsParts$source)) res$source <- lhsParts$source
   # a latent equation has no data column of its own: its "response" is only a name
   if (part == "latent") res$variables$response <- character()
   if (part != "long") res$scaled <- scaled
   res
+}
+
+# `scaled(x):z` or `z:scaled(x)` (T54) -> list(scaled = the scaled() call, mod = "z"); NULL for any
+# other term.
+scaledInteraction <- function(e) {
+  if (!is.call(e) || !identical(e[[1L]], quote(`:`)) || length(e) != 3L) return(NULL)
+  isS <- function(a) is.call(a) && identical(a[[1L]], quote(scaled))
+  if (isS(e[[2L]]) && is.name(e[[3L]])) return(list(scaled = e[[2L]], mod = as.character(e[[3L]])))
+  if (isS(e[[3L]]) && is.name(e[[2L]])) return(list(scaled = e[[3L]], mod = as.character(e[[2L]])))
+  NULL
 }
 
 # `latent(eta)` on the left-hand side of a formula (E38).
@@ -549,14 +664,25 @@ isOutcomeLhs <- function(e) is.call(e) && identical(e[[1L]], quote(outcome))
 # (`outcome(k) | trials(n)`) or inside (`outcome(k | trials(n))`), not both.
 parseOutcomeLhs <- function(lhsParts) {
   e <- lhsParts$response
-  if (length(e) != 2L || (!is.null(names(e)) && names(e)[2L] != ""))
-    stop("outcome() takes exactly one unnamed argument, the response, e.g. ",
-         "`outcome(z) ~ 1 + t + (1 | id)` (found `", deparse1(e), "`).", call. = FALSE)
+  if (length(e) != 2L)
+    stop("outcome() takes exactly one argument, the response, e.g. ",
+         "`outcome(z) ~ 1 + t + (1 | id)` or, named, `outcome(death = time) | event(cause == 1) ~ ...` ",
+         "(found `", deparse1(e), "`).", call. = FALSE)
   inner <- parseLhs(e[[2L]])
   if (length(inner$aux) && length(lhsParts$aux))
     stop("Family inputs given both inside and after outcome() (found `", deparse1(e), " | ...`).",
          call. = FALSE)
-  list(response = inner$response, aux = c(inner$aux, lhsParts$aux))
+  res <- list(response = inner$response, aux = c(inner$aux, lhsParts$aux))
+  # T54: `outcome(death = time)` names the response `death`, a copy of the variable `time` (two
+  # outcomes of one variable: competing risks); the name replaces the variable in the expression
+  name <- if (is.null(names(e))) "" else names(e)[2L]
+  v <- all.vars(res$response)
+  if (name == "" || length(v) != 1L || name == v) return(res)
+  if (make.names(name) != name)
+    stop("The name '", name, "' in `", deparse1(e), "` is not a syntactic name.", call. = FALSE)
+  res$response <- eval(call("substitute", res$response, stats::setNames(list(as.name(name)), v)))
+  res$source <- v
+  res
 }
 
 # The left-hand side `latent(name)` -> the name as response; no family inputs.
@@ -673,6 +799,45 @@ makeReBlock <- function(bar, params, prior = NULL) {
   )
 }
 
+# Random-effect blocks of one formula with the same group must not share an effect (T54):
+# `(1 | id) + (1 | id)` or `(1 | id) + (1 + t | id)` would give two intercepts per subject that
+# only their sum identifies. Effects are compared by term label (`(Intercept)` for the intercept).
+checkDuplicateEffects <- function(re, response) {
+  seen <- list()
+  for (b in re) {
+    tt <- stats::terms(stats::as.formula(call("~", b$term[[2L]]), env = emptyenv()))
+    eff <- c(if (attr(tt, "intercept") == 1L) "(Intercept)", attr(tt, "term.labels"))
+    both <- intersect(eff, seen[[b$group]])
+    if (length(both))
+      stop("Random effect(s) ", paste0("`", both, "`", collapse = ", "), " of group '", b$group,
+           "' given in more than one block (formula for '", response, "'): each effect may ",
+           "appear in one block per group, e.g. `(1 + t | id)` or `(1 | id) + (0 + t | id)`.",
+           call. = FALSE)
+    seen[[b$group]] <- c(seen[[b$group]], eff)
+  }
+  invisible()
+}
+
+# The extra arguments of re() / scaled() are f() arguments (besides mvrem's own `own`): with INLA
+# installed, a name f() does not take is an error (T54; INLA would otherwise fail with a message
+# about its own internals, or ignore it), with the closest name suggested.
+checkFArguments <- function(params, own, what, response) {
+  if (!length(params) || !hasInla()) return(invisible())
+  known <- c(own, setdiff(names(formals(INLA::f)), "..."))
+  bad <- setdiff(names(params), known)
+  if (!length(bad)) return(invisible())
+  near <- unique(unlist(lapply(bad, function(b) {
+    d <- utils::adist(b, known)[1L, ]
+    known[d == min(d) & d <= 2 & d < nchar(b) / 2]
+  })))
+  stop("Unknown argument(s) of ", what, "(): ", paste0("`", bad, "`", collapse = ", "),
+       " (formula for '", response, "'). ", what, "() takes ",
+       paste0("`", c("prior", own), "`", collapse = ", "),
+       " and the arguments of INLA's f() (see ?INLA::f)",
+       if (length(near)) paste0("; did you mean ", paste0("`", near, "`", collapse = ", "), "?")
+       else ".", call. = FALSE)
+}
+
 # Evaluate the extra (named) arguments of an re()/scaled() call.
 extraParams <- function(args, env, what, response) {
   if (!length(args)) return(list())
@@ -699,7 +864,7 @@ parseRe <- function(e, env, response) {
 # The named extra arguments of a re() / scaled() term (`args` = all its arguments; the first
 # must be unnamed): the f() parameters evaluated in `env` and the `prior` taken out of them,
 # which must be NULL or an mvremPrior accepted by `priorOk` (else an error with `priorMsg`).
-termArguments <- function(args, env, what, response, priorOk, priorMsg) {
+termArguments <- function(args, env, what, response, priorOk, priorMsg, own = character()) {
   if (!is.null(names(args)) && names(args)[1L] != "")
     stop("The first argument of ", what, "() must not be named (formula for '", response, "').",
          call. = FALSE)
@@ -707,6 +872,7 @@ termArguments <- function(args, env, what, response, priorOk, priorMsg) {
   prior <- params[["prior"]]
   params <- params[names(params) != "prior"]
   if (!length(params)) params <- list()
+  checkFArguments(params, own, what, response)
   if (!is.null(prior) && !(inherits(prior, "mvremPrior") && priorOk(prior)))
     stop("`prior` in ", what, "() ", priorMsg, "; raw INLA settings go in `hyper` ",
          "(formula for '", response, "').", call. = FALSE)
@@ -739,7 +905,7 @@ parseScaled <- function(e, env, response) {
     args <- args[names(args) != "by"]
   }
   a <- termArguments(args, env, "scaled", response, priorOk = function(pr) pr$target == "coef",
-                     priorMsg = "must be normalCoef()")
+                     priorMsg = "must be normalCoef()", own = c("coef", "at", "by"))
   # E38: `coef = c` fixes the association coefficient at c (e.g. to fix the scale of a latent)
   coef <- a$params[["coef"]]
   a$params <- a$params[names(a$params) != "coef"]
@@ -779,11 +945,23 @@ linkData <- function(o, s, df) {
 
 # A scaled() term for display: its target, with `at` and `by` as written (`x (t = 0)`, `x (by g)`).
 scaledLabel <- function(s) {
-  opts <- c(if (!is.null(s$at)) paste(names(s$at), "=", vapply(s$at, deparse1, "")),
-            if (!is.null(s$by)) paste("by", s$by))
-  if (!length(opts)) return(s$target)
-  paste0(s$target, " (", paste(opts, collapse = ", "), ")")
+  opts <- c(if (!is.null(s$at)) atLabel(s), if (!is.null(s$by)) paste("by", s$by))
+  lab <- if (!length(opts)) s$target else paste0(s$target, " (", paste(opts, collapse = ", "), ")")
+  if (!is.null(s$mod)) paste0(lab, ":", s$mod) else lab
 }
+
+# The `at` of a scaled() term for display (`t = 0, arm = "A"`; NA without `at`).
+atLabel <- function(s) {
+  if (is.null(s$at)) return(NA_character_)
+  paste(names(s$at), "=", vapply(s$at, deparse1, ""), collapse = ", ")
+}
+
+# The scaled() terms of an outcome / latent equation `o` that target `target` (several with
+# different `at`, T54), and the terms' outcome rows with the covariates of their `at` set, bound:
+# the rows at which the target's zero field is evaluated for `o`.
+scaledTermsOf <- function(o, target) Filter(function(s) s$target == target, o$scaled)
+linkDataAll <- function(o, target, df)
+  do.call(rbind, lapply(scaledTermsOf(o, target), function(s) linkData(o, s, df)))
 
 # The levels of the `by` variable of a scaled() term in an outcome's data (factor levels present, in
 # their order; else the sorted values): one association coefficient each.
@@ -791,9 +969,6 @@ byLevels <- function(s, df) {
   v <- df[[s$by]]
   if (is.factor(v)) levels(droplevels(v)) else sort(unique(as.character(v[!is.na(v)])))
 }
-
-# The scaled() term of formula `o` that links it to `target` (at most one).
-scaledTerm <- function(o, target) Filter(function(s) s$target == target, o$scaled)[[1L]]
 
 # The data variables of the `at` expressions of a scaled() term of `o`: the variables known to
 # the model (`known`: the outcome's and the target's) and any other that is not a constant of the
@@ -808,10 +983,14 @@ atVariables <- function(o, s, known) {
 # `at` and `by` of the scaled() terms (T54): only in outcome formulae; `at` for a longitudinal
 # target, setting covariates of that target.
 checkScaledAt <- function(out, long, latent) {
-  for (o in latent) for (s in o$scaled) for (a in c("at", "by")) if (!is.null(s[[a]]))
-    stop("`", a, "` in scaled(", s$target, ") is not available in latent equations yet (latent(",
+  for (o in out) for (s in o$scaled) if (!is.null(s$mod) && s$target %in% names(latent))
+    stop("`scaled(", s$target, "):", s$mod, "` (formula for '", o$response, "'): an interaction is ",
+         "available for longitudinal targets only, not for a latent equation (yet).", call. = FALSE)
+  for (o in latent) for (s in o$scaled) if (!is.null(s$by))
+    stop("`by` in scaled(", s$target, ") is not available in latent equations yet (latent(",
          o$response, ")).", call. = FALSE)
-  for (o in out) for (s in o$scaled) {
+  # `at` in an outcome (longitudinal targets) or, T54, in a latent equation (its points)
+  for (o in c(out, latent)) for (s in o$scaled) {
     if (is.null(s$at)) next
     if (s$target %in% names(latent))
       stop("`at` in scaled(", s$target, ") (formula for '", o$response, "'): '", s$target,

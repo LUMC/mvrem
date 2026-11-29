@@ -4,7 +4,7 @@
 \alias{collectFormulas}
 \title{Collect information about all formulae of a joint model}
 \usage{
-collectFormulas(form = NULL, family = NULL)
+collectFormulas(form = NULL, family = NULL, prior = NULL)
 }
 \arguments{
 \item{form}{One list of the model's formulae (outcome, longitudinal and
@@ -20,6 +20,12 @@ vector is accepted too), meaning the family's constructor with its
 defaults (\code{\link[=inlaFamily]{inlaFamily()}} for likelihoods without a constructor; names are
 validated when INLA is installed). Responses not listed get
 \code{\link[=gaussianFamily]{gaussianFamily()}}.}
+
+\item{prior}{Priors of the fixed effects (T54): a named list (names = responses, also latent
+equations) whose elements are a \code{\link[=normalCoef]{normalCoef()}} (every fixed effect of that response) or a named
+list of them, named by term as \code{\link[=fixedEffects]{fixedEffects()}} names the rows (\code{"(Intercept)"}, \code{"t"}, \code{"armB"}),
+e.g. \code{list(y = list(t = normalCoef(0, 1)), x = normalCoef(0, 100))}. Fixed effects without one
+keep INLA's default, a normal with mean 0 and precision 0.001 (SD about 31.6).}
 }
 \value{
 A list with elements \code{out} and \code{long}, each a list named by response
@@ -50,8 +56,13 @@ values of the grouping variables and covariates of \code{x}'s formula (matched b
 and marker may be measured at different times). \code{scaled(x, at = list(t = 0))} sets covariates
 of \code{x} to other values: a constant (the marker at baseline; the outcome data then need no \code{t}),
 or an expression of the outcome's data (\code{at = list(t = t - 1)}: one visit earlier;
-\code{at = list(t = tEntry)} with a column \code{tEntry}). Only in outcome formulae, for a longitudinal
-target. \code{scaled(x, by = arm)} estimates one association coefficient per level of the
+\code{at = list(t = tEntry)} with a column \code{tEntry}). In outcome and latent formulae, for a longitudinal
+target; one marker may be named in several \code{scaled()} terms with different \code{at}
+(\code{scaled(x, at = list(t = 2)) + scaled(x, at = list(t = 6))}: one coefficient per landmark).
+\code{scaled(x):z} (outcome formulae, longitudinal targets) adds \eqn{\gamma_z z u}: with \code{scaled(x)}
+the association is \eqn{\gamma + \gamma_z z}, varying with the numeric variable \code{z} of the
+outcome data (for a categorical one use \code{by}).
+\code{scaled(x, by = arm)} estimates one association coefficient per level of the
 categorical variable \code{arm} of the outcome data (each row uses its level's coefficient; with
 the main effect \code{arm} in the formula, as an interaction); outcome formulae only. Further arguments of \code{scaled(x, ...)} set non-default
 parameters of the association. Every longitudinal response must be named in
@@ -63,7 +74,12 @@ The formulae are given as ONE list (or a single formula): a formula with a
 \code{scaled()} term is an outcome, a formula without one is longitudinal and must
 be the target of some \code{scaled()} term (see \code{\link[=splitFormulas]{splitFormulas()}}). An outcome
 without a \code{scaled()} term is marked on the left-hand side: \code{outcome(z) ~ ...}
-(also \code{outcome(log(z)) ~ ...}, \code{outcome(k) | trials(n) ~ ...}). Within each
+(also \code{outcome(log(z)) ~ ...}, \code{outcome(k) | trials(n) ~ ...}). A name inside \code{outcome()}
+names the response: \code{outcome(death = time) | event(cause == 1) ~ ...} is the response \code{death},
+a copy of the variable \code{time}, so that two outcomes may use one variable (competing risks:
+\code{outcome(relapse = time) | event(cause == 2) ~ ...} next to it; each is a cause-specific hazard,
+the other cause censoring it). The name is used wherever a response name is (\code{data} and \code{family}
+lists, results); a column of that name in the data must not contradict it. Within each
 part the formulae keep the order given; \code{order} records the order of all
 formulae as passed, which every result of a model follows (see
 \code{\link[=modelResponses]{modelResponses()}}).

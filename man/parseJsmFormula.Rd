@@ -16,8 +16,14 @@ families: \code{status} 1 = event at \code{time}, 0 = right-censored), \code{y |
 Student-t, gamma, beta and \code{\link[=inlaFamily]{inlaFamily()}}). Random effects may be given in lme4
 notation, \code{(1 + t | id)}, or as \code{re(1 + t | id, ...)} where \code{...} holds extra
 (named) parameters, e.g. \code{prior = pcSd(u = 1)} (see \link{priors}); \code{||} makes the effects
-uncorrelated; the group is a variable or an interaction \code{site:id} (lme4's nesting
-\code{site/id} is an error: write \code{(1 | site) + (1 | site:id)}). Data-dependent terms
+uncorrelated, every design column on its own: also the levels of a factor, \code{(0 + g || id)}
+(lme4 keeps a factor's columns correlated); the group is a variable or an interaction
+\code{site:id} (lme4's nesting \code{site/id} is an error: write \code{(1 | site) + (1 | site:id)}). An
+effect may appear in one block per group (\code{(1 | id) + (0 + t | id)}, not
+\code{(1 | id) + (1 + t | id)}). Numeric group levels are in numeric order (relevant for a
+structured model such as \code{re(1 | week, model = "rw1")}, whose k-th level is position k).
+With INLA installed, extra arguments of \code{re()} / \code{scaled()} that \code{INLA::f()} does not take
+are an error. \code{.} and the response on its own right-hand side are errors. Data-dependent terms
 (\code{scale(t)}, \code{poly(t, 2)}, \code{splines::ns(t, 2)}) keep the centring, scaling and knots of the
 response's own data wherever the formula is evaluated (link rows, predictions). Outcome
 formulae may contain \code{scaled(x, ...)} terms, with \code{prior = normalCoef(...)}

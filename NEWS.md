@@ -1,3 +1,28 @@
+# mvrem 0.4.0
+
+* `fixedEffects()`, `hyperparameters()` and `associations()` take `response` like the other result
+  functions (before, `fixedEffects(m, "y")` ignored `"y"`).
+* Clear errors for formulae that were accepted silently: `.` on the right-hand side, the response on its
+  own right-hand side (`x ~ x`), an effect in two random-effect blocks of one group
+  (`(1 | id) + (1 + t | id)`), an outcome used as a covariate of a marker it is linked to, and (with INLA
+  installed) an extra argument of `re()` / `scaled()` that `INLA::f()` does not take (`re(1 | id, modle = "rw1")`,
+  with the closest name suggested). A latent equation in a model without an outcome says so.
+* One marker can be linked several times with different `at`:
+  `y ~ scaled(x, at = list(t = 2)) + scaled(x, at = list(t = 6))` estimates one association per
+  landmark (labels `gamma (x -> y, t = 2)`; `associations()` has a column `at`).
+* `outcome(death = time) | event(cause == 1) ~ ...` names an outcome's response, so that two
+  outcomes can use one variable: competing risks as cause-specific hazards
+  (`outcome(relapse = time) | event(cause == 2) ~ ...` next to it).
+* `jsm(prior = list(y = list(t = normalCoef(0, 1)), x = normalCoef(0, 10)))` sets priors of the
+  fixed effects, by response and term (one prior: all fixed effects of the response); without it
+  INLA's default stays. Note: `prior` is the fourth argument of `jsm()`, before `time`.
+* `y ~ scaled(x) + scaled(x):age` lets the association vary with a numeric variable of the
+  outcome data (coefficient `gamma (x -> y):age`; `associations()` has a column `interaction`).
+* `at` also works inside a latent equation: `latent(eta) ~ 1 + scaled(x1, at = list(t = 0)) + ...`
+  is a latent process made of the markers at baseline.
+* Numeric group levels are in numeric order, so a structured random effect such as
+  `re(1 | week, model = "rw1")` has weeks 1, 2, ..., 10 as neighbours (before, 10 came between 1 and 2).
+
 # mvrem 0.3.0
 
 Breaking changes to the interface of `jsm()` (before 1.0, without a transition release):

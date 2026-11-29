@@ -141,8 +141,28 @@ matchData <- function(data, parsed, argName) {
   }
 
   data <- lapply(data, plainDataFrame)
+  for (r in resp) data[[r]] <- addSourceColumn(data[[r]], parsed[[r]], argName)
   for (r in resp) checkVariables(data[[r]], parsed[[r]], argName)
   data
+}
+
+# A named formula (T54, `death = time | event(cause == 1) ~ ...`): its response column (`death`) is
+# a copy of the data column it names (`time`); a column of that name already in the data (e.g. the
+# prepared data of a fit, which have no `time`) is used if it does not contradict the source.
+addSourceColumn <- function(df, p, argName) {
+  src <- p$source
+  if (is.null(src)) return(df)
+  r <- p$variables$response
+  if (!src %in% names(df)) {
+    if (r %in% names(df)) return(df)
+    stop("Variable(s) used in formula for '", p$response, "' not found in `", argName, "`: ", src,
+         call. = FALSE)
+  }
+  if (r %in% names(df) && !identical(df[[r]], df[[src]]))
+    stop("The formula named '", r, "' (response `", src, "`) clashes with the column `", r, "` of `",
+         argName, "`: give the formula another name.", call. = FALSE)
+  df[[r]] <- df[[src]]
+  df
 }
 
 # A plain data frame: tibbles and other subclasses (no row names, list-like `[`)

@@ -104,7 +104,7 @@
 #' latexEquation(m)
 #' }
 #' @export
-jsm <- function(form = NULL, data = NULL, family = NULL, time = NULL,
+jsm <- function(form = NULL, data = NULL, family = NULL, prior = NULL, time = NULL,
                 na.action = stats::na.pass, keep = character(), fit = TRUE, threads = NULL,
                 verbose = FALSE, inlaOptions = list(), control = list()) {
   call <- match.call()
@@ -119,7 +119,7 @@ jsm <- function(form = NULL, data = NULL, family = NULL, time = NULL,
   keep <- checkKeep(keep)
   checkInlaOptions(inlaOptions, threads)
   if (fit) requireInla()
-  forms <- collectFormulas(form, family)
+  forms <- collectFormulas(form, family, prior)
   dat <- prepareData(forms, data, na.action)
   if (fit) checkResponseScales(forms, dat)
   display <- displayColumns(forms, dat, data)   # plots only (E30)

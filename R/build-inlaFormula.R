@@ -192,6 +192,7 @@ buildInlaFormula <- function(forms, data, naming = getOption("mvrem.naming", nam
   checkInlaNames(nm, responses, zeroResponses, eqs$fixed, inputs, eqs$random, links$zero,
                  links$scaled, links$latent)
   lik <- likelihoodSpec(forms, responses, zeroResponses)
+  controlFixed <- fixedPriorControl(c(bothParts(forms), latent), eqs$fixed)
 
   # The f() terms refer to their `values` as LEVELS$<index> (levelsRef()) instead of
   # embedding the level vectors in the formula: the formula stays printable and short,
@@ -216,6 +217,7 @@ buildInlaFormula <- function(forms, data, naming = getOption("mvrem.naming", nam
     groups = groups,
     naming = nm,
     zeroLogPrec = zeroLogPrec,
+    controlFixed = controlFixed,
     terms = eqs$terms,
     formulas = lapply(c(bothParts(forms), latent), `[[`, "formula"),
     formula = stats::as.formula(call("~", as.name(nm$responseObject), rhs), env = env)
@@ -228,6 +230,33 @@ buildInlaFormula <- function(forms, data, naming = getOption("mvrem.naming", nam
   res
 }
 
+# INLA's `control.fixed` for the priors of the fixed effects (`fixedPrior` of the parsed formulae,
+# collectFormulas(prior = ), T54): `mean` / `prec` lists by fixed-effect column (INLA name); NULL when
+# no prior is set. A term name that is no design column of its response is an error listing them.
+fixedPriorControl <- function(parsed, fixed) {
+  mean <- list()
+  prec <- list()
+  for (p in parsed) {
+    pr <- p$fixedPrior
+    if (is.null(pr)) next
+    cols <- fixed[[p$response]]$columns          # names: INLA names, values: terms
+    if (inherits(pr, "mvremPrior")) pr <- stats::setNames(rep(list(pr), length(cols)), cols)
+    bad <- setdiff(names(pr), cols)
+    if (length(bad))
+      stop("`prior` for '", p$response, "' names term(s) ", paste0("`", bad, "`", collapse = ", "),
+           " that are not fixed effects of its formula (", paste0("`", cols, "`", collapse = ", "), ").",
+           call. = FALSE)
+    for (term in names(pr)) {
+      v <- priorParams(pr[[term]])
+      inla <- names(cols)[match(term, cols)]
+      mean[[inla]] <- v$mean
+      prec[[inla]] <- v$prec
+    }
+  }
+  if (!length(mean)) return(NULL)
+  list(mean = mean, prec = prec)
+}
+
 # The levels of the grouping terms with those of the rows where an equation is evaluated through a
 # link added: a latent equation's own groups and its targets' groups at its evaluation points, a
 # marker's groups at the rows of the outcomes linked to it (its zero equations). There the group is
@@ -236,7 +265,7 @@ buildInlaFormula <- function(forms, data, naming = getOption("mvrem.naming", nam
 # outside LEVELS; its random effects are new levels of the marker's fields (prior only).
 linkGroupLevels <- function(groups, forms, data, latent, points) {
   add <- function(groups, gs, df) {
-    for (g in unique(gs)) groups[[g]] <- sort(union(groups[[g]], unique(groupValues(df, g))))
+    for (g in unique(gs)) groups[[g]] <- sortLevels(union(groups[[g]], unique(groupValues(df, g))))
     groups
   }
   targetGroups <- function(p) unlist(lapply(forms$long[intersect(scaledTargets(p), names(forms$long))],
@@ -289,7 +318,7 @@ linkTerms <- function(forms, data, nm, points = list(), zeroLogPrec = defaultZer
         # an outcome linked to a latent equation: a scaled copy of the latent's field
         lf <- lat[[s$target]]
         scaled <- c(scaled, scaledCopies(o, s, lf$vars, lf$index, cdata, nm, what,
-                                         list(latent = TRUE, field = lf$index)))
+                                         list(latent = TRUE, field = lf$index), k = variantOf(o, s)))
         next
       }
       l <- forms$long[[s$target]]
@@ -299,10 +328,15 @@ linkTerms <- function(forms, data, nm, points = list(), zeroLogPrec = defaultZer
       weight <- fillName(nm$zeroWeight, long = l$response)
       logPrec <- if (isLat) latentLogPrec(o, zeroLogPrec) else zeroLogPrec
       constr <- isLat && isTRUE(o$spec$centerTargets)
-      # T54: the outcome rows with the covariates of `at` set (scaled(x, at = list(t = 0)))
-      cd <- if (isLat) cdata else linkData(o, s, cdata)
-      if (!isLat) checkAtTypes(o, s, cd, data$long[[l$response]])
-      levels[[index]] <- unique(zeroLabels(cd, l$response, o$response, vars, nm))
+      # T54: the outcome rows (latent points) with the covariates of `at` set (scaled(x, at = list(t = 0)))
+      cd <- linkData(o, s, cdata)
+      checkAtTypes(o, s, cd, data$long[[l$response]])
+      # several scaled() terms of one target (different `at`, T54) share the zero field: its
+      # levels are the union of their rows
+      levels[[index]] <- unique(c(levels[[index]], zeroLabels(cd, l$response, o$response, vars, nm)))
+      k <- variantOf(o, s)
+      scaled <- c(scaled, scaledCopies(o, s, vars, index, cdata, nm, what, k = k))
+      if (!is.null(zero[[paste0(l$response, "_", o$response)]])) next
       zero[[paste0(l$response, "_", o$response)]] <- list(
         long = l$response, out = o$response, vars = vars, index = index, weight = weight,
         levels = index, logPrec = logPrec, constr = constr, toLatent = isLat,
@@ -311,7 +345,6 @@ linkTerms <- function(forms, data, nm, points = list(), zeroLogPrec = defaultZer
                        if (constr) list(constr = TRUE)),
                      list())
       )
-      scaled <- c(scaled, scaledCopies(o, s, vars, index, cdata, nm, what))
     }
   }
   list(zero = zero, scaled = scaled, latent = lat, levels = levels)
@@ -321,19 +354,39 @@ linkTerms <- function(forms, data, nm, points = list(), zeroLogPrec = defaultZer
 # the field `field` (indexed by `vars`) with its coefficient; with `by` (T54) one copy per level of the
 # `by` variable in the outcome data `cdata`, each with its own coefficient, used by that level's rows
 # (index name with `<by><level>` appended to the vars, as a fixed-effect column; `level`, `by` set).
-scaledCopies <- function(o, s, vars, field, cdata, nm, what, extra = list()) {
+scaledCopies <- function(o, s, vars, field, cdata, nm, what, extra = list(), k = NULL) {
   varsTxt <- paste(syntactic(vars), collapse = nm$sep)
+  # T54: the k-th of several scaled() terms of one target (different `at`): `at<k>` in its names;
+  # `scaled(x):z`: `X<z>` and a weight column holding z (gamma_z * z * u)
+  if (!is.null(k)) varsTxt <- paste(varsTxt, paste0("at", k), sep = nm$sep)
+  if (!is.null(s$mod)) {
+    if (!is.numeric(cdata[[s$mod]]))
+      stop("`", s$mod, "` in scaled(", s$target, "):", s$mod, " (formula for '", o$response, "') must be ",
+           "numeric; for one association per level of a categorical variable use scaled(", s$target,
+           ", by = ", s$mod, ").", call. = FALSE)
+    varsTxt <- paste(varsTxt, syntactic(paste0("X", s$mod)), sep = nm$sep)
+  }
   one <- function(level = NULL) {
     v <- if (is.null(level)) varsTxt else paste(varsTxt, syntactic(paste0(s$by, level)), sep = nm$sep)
     sIndex <- fillName(nm$scaledIndex, long = s$target, out = o$response, vars = v)
+    weight <- if (!is.null(s$mod)) paste(sIndex, "W", sep = nm$sep)
     c(list(out = o$response, long = s$target, index = sIndex, prior = s$prior, coef = s$coef,
-           by = s$by, level = level,
-           term = fTerm(sIndex, NULL, list(copy = field, hyper = copyHyper(s, what)), s$params)), extra)
+           by = s$by, level = level, at = atLabel(s), mod = s$mod, weight = weight, spec = s,
+           term = fTerm(sIndex, weight, list(copy = field, hyper = copyHyper(s, what)), s$params)), extra)
   }
-  key <- paste0(o$response, "_", s$target)
+  key <- paste0(o$response, "_", s$target, if (!is.null(k)) paste0("_at", k),
+                if (!is.null(s$mod)) paste0("_X", s$mod))
   if (is.null(s$by)) return(stats::setNames(list(one()), key))
   lev <- byLevels(s, cdata)
   stats::setNames(lapply(lev, one), paste0(key, "_", lev))
+}
+
+# The position of the scaled() term `s` among the terms of `o` with the same target, NULL when
+# it is the only one (T54: several terms of one marker with different `at`).
+variantOf <- function(o, s) {
+  same <- Filter(function(z) identical(z$mod, s$mod), scaledTermsOf(o, s$target))
+  if (length(same) < 2L) return(NULL)
+  which(vapply(same, identical, NA, s))[1L]
 }
 
 # The index labels of a scaled copy at the outcome rows `df`: `labels` (the field's labels there),
@@ -418,7 +471,7 @@ checkInlaNames <- function(nm, responses, zeroResponses, fixed, inputs, random, 
               unlist(inputs, use.names = FALSE),
               unlist(lapply(random, function(r) lapply(r, `[[`, "index"))),
               vapply(zero, `[[`, "", "index"), unname(zeroWeights),
-              vapply(scaled, `[[`, "", "index"),
+              vapply(scaled, `[[`, "", "index"), unlist(lapply(scaled, `[[`, "weight")),
               vapply(latent, `[[`, "", "index"), vapply(latent, `[[`, "", "weight"))
   dup <- unique(allIdx[duplicated(allIdx)])
   if (length(dup))
@@ -534,13 +587,14 @@ buildStacks <- function(forms, data, inl) {
     names(st) <- inl$responses[[r]]
     st <- cbind(st, inputColumns(p, inl, df), equationColumns(p, inl, df, termRows(p, df)))
     for (sc in Filter(function(s) s$out == r, inl$scaled)) {
+      # `scaled(x):z` (T54): the weight column holds z
+      if (!is.null(sc$weight)) st[[sc$weight]] <- as.numeric(df[[sc$mod]])
       if (isTRUE(sc$latent)) {
         st[[sc$index]] <- byMask(sc, df, latentLabels(df, sc$long, inl$latent[[sc$long]]$vars, nm))
         next
       }
       z <- inl$zero[[paste0(sc$long, "_", r)]]
-      st[[sc$index]] <- byMask(sc, df, zeroLabels(linkData(p, scaledTerm(p, sc$long), df), sc$long, r,
-                                                  z$vars, nm))
+      st[[sc$index]] <- byMask(sc, df, zeroLabels(linkData(p, sc$spec, df), sc$long, r, z$vars, nm))
     }
     stacks[[r]] <- list(main = st)
   }
@@ -560,8 +614,8 @@ buildStacks <- function(forms, data, inl) {
       # one zero equation per unique combination of the matching variables
       # (groups + covariates of the long formula) present in the outcome data (or at the
       # evaluation points of a latent equation, E38)
-      od <- if (isTRUE(z$toLatent)) inl$latentPoints[[z$out]] else
-        linkData(forms$out[[z$out]], scaledTerm(forms$out[[z$out]], r), data$out[[z$out]])
+      od <- if (isTRUE(z$toLatent)) linkDataAll(forms$latent[[z$out]], r, inl$latentPoints[[z$out]]) else
+        linkDataAll(forms$out[[z$out]], r, data$out[[z$out]])
       od <- od[!duplicated(zeroLabels(od, r, z$out, z$vars, nm)), , drop = FALSE]
       zr <- data.frame(NA_real_, 0, row.names = NULL)[rep(1L, nrow(od)), , drop = FALSE]
       names(zr) <- c(inl$responses[[r]], inl$zeroResponses[[r]])
@@ -593,7 +647,7 @@ buildStacks <- function(forms, data, inl) {
     zr <- cbind(zr, equationColumns(p, inl, pts, latentRef[[r]]))
     for (sc in Filter(function(s) s$out == r, inl$scaled)) {
       z <- inl$zero[[paste0(sc$long, "_", r)]]
-      zr[[sc$index]] <- zeroLabels(pts, sc$long, r, z$vars, nm)
+      zr[[sc$index]] <- zeroLabels(linkData(p, sc$spec, pts), sc$long, r, z$vars, nm)
     }
     zr[[lf$weight]] <- -1
     zr[[lf$index]] <- latentLabels(pts, r, lf$vars, nm)
@@ -603,13 +657,21 @@ buildStacks <- function(forms, data, inl) {
   stacks
 }
 
-# Union of the levels of each grouping factor over all prepared data frames.
+# Union of the levels of each grouping factor over all prepared data frames, in numeric order
+# when every level is a number (T54: a group like `week` given a structured model, re(1 | week,
+# model = "rw1"), has its levels as neighbours in this order; alphabetically, 10 would come
+# between 1 and 2), else alphabetically.
 groupLevels <- function(data) {
   res <- list()
   for (df in bothParts(data)) for (g in names(df)[vapply(df, is.factor, TRUE)]) {
     res[[g]] <- union(res[[g]], levels(df[[g]]))
   }
-  lapply(res, sort)
+  lapply(res, sortLevels)
+}
+
+sortLevels <- function(x) {
+  num <- suppressWarnings(as.numeric(x))
+  if (length(x) && !anyNA(num)) x[order(num)] else sort(x)
 }
 
 levelsRef <- function(nm, name) call("$", as.name(nm$levelsObject), as.name(name))

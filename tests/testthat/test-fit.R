@@ -134,13 +134,110 @@ test_that("jsm(): scaled(x, at = list(t = 0)) links an outcome without time to t
   m <- jsm(list(y ~ 1 + scaled(x, at = list(t = 0)), x ~ t + (1 + t | id)), data = list(y = dy, x = d),
            keep = "samples", threads = 1)
   expect_equal(associations(m)$mean, 0.8, tolerance = 0.15)
-  fe <- fixedEffects(m)
-  expect_equal(fe$mean[fe$response == "y"], 0.5, tolerance = 0.3)
+  expect_equal(fixedEffects(m, "y")$mean, 0.5, tolerance = 0.3)
   # predictions of the outcome need no time either
   nd <- data.frame(id = c("S01", "S02"))
   ps <- predict(m, list(y = nd), seed = 1)
   pr <- predict(m, list(y = nd), method = "refit")
   expect_equal(ps$mean, pr$mean, tolerance = 0.1)
+})
+
+test_that("jsm(): two landmark associations with one marker, scaled(x, at = t = 2) + scaled(x, at = t = 6) (T54)", {
+  skip_if_not_installed("INLA")
+  d <- fxGridData(150, c(0, 1, 2, 3, 4, 5, 6), seed = 56)
+  i <- match(d$id, unique(d$id))
+  b0 <- rnorm(150, 0, 1)
+  b1 <- rnorm(150, 0, 0.3)
+  d$x <- 1 + 0.2 * d$t + b0[i] + b1[i] * d$t + rnorm(nrow(d), 0, 0.3)
+  m2 <- function(t) 1 + 0.2 * t + b0 + b1 * t
+  dy <- data.frame(id = unique(d$id))
+  dy$y <- 0.5 + 0.6 * m2(2) - 0.4 * m2(6) + rnorm(150, 0, 0.3)
+  m <- jsm(list(y ~ 1 + scaled(x, at = list(t = 2)) + scaled(x, at = list(t = 6)), x ~ t + (1 + t | id)),
+           data = list(y = dy, x = d), keep = "samples", threads = 1)
+  a <- associations(m)
+  expect_identical(a$at, c("t = 2", "t = 6"))
+  expect_equal(a$mean, c(0.6, -0.4), tolerance = 0.15)
+  e <- estimatesTable(m)
+  expect_true(all(c("gamma (x -> y, t = 2)", "gamma (x -> y, t = 6)") %in% e$parameter))
+  nd <- data.frame(id = unique(d$id)[1:2])
+  expect_equal(predict(m, list(y = nd), seed = 1)$mean, predict(m, list(y = nd), method = "refit")$mean,
+               tolerance = 0.1)
+})
+
+test_that("jsm(): competing risks, outcome(death = time) and outcome(relapse = time) (T54)", {
+  skip_if_not_installed("INLA")
+  d <- fxGridData(400, 0:4, seed = 57)
+  i <- match(d$id, unique(d$id))
+  b0 <- rnorm(400, 0, 0.8)
+  d$x <- 1 + 0.3 * d$t + b0[i] + rnorm(nrow(d), 0, 0.3)
+  t1 <- rexp(400, exp(-2.5 + 0.8 * (1 + b0)))
+  t2 <- rexp(400, exp(-2.5 - 0.5 * (1 + b0)))
+  cens <- runif(400, 2, 15)
+  ds <- data.frame(id = unique(d$id), time = pmin(t1, t2, cens))
+  ds$cause <- ifelse(ds$time == cens, 0, ifelse(t1 < t2, 1, 2))
+  m <- jsm(list(outcome(death = time) | event(cause == 1) ~ 1 + scaled(x, at = list(t = 0)),
+                outcome(relapse = time) | event(cause == 2) ~ 1 + scaled(x, at = list(t = 0)),
+                x ~ t + (1 | id)),
+           data = list(death = ds, relapse = ds, x = d),
+           family = list(death = "exponentialsurv", relapse = "exponentialsurv"), threads = 1)
+  a <- associations(m)
+  expect_identical(a$outcome, c("death", "relapse"))
+  expect_equal(a$mean, c(0.8, -0.5), tolerance = 0.3)
+  expect_equal(fixedEffects(m, c("death", "relapse"))$mean, c(-2.5, -2.5), tolerance = 0.4)
+  expect_setequal(unique(survivalCurves(m)$response), c("death", "relapse"))
+})
+
+test_that("jsm(prior = ): a tight prior on a fixed effect holds it (T54)", {
+  skip_if_not_installed("INLA")
+  d <- fxGridData(40, 0:4, seed = 58)
+  i <- match(d$id, unique(d$id))
+  b0 <- rnorm(40, 0, 0.8)
+  d$x <- 1 + 0.3 * d$t + b0[i] + rnorm(nrow(d), 0, 0.3)
+  d$y <- 0.5 + 0.8 * (1 + 0.3 * d$t + b0[i]) + rnorm(nrow(d), 0, 0.3)
+  m <- jsm(list(y ~ 1 + scaled(x), x ~ t + (1 | id)), data = d, threads = 1,
+           prior = list(x = list(t = normalCoef(2, 0.01))))
+  expect_equal(fixedEffects(m, "x")$mean[2], 2, tolerance = 0.05)
+  expect_match(format(latexEquation(m, annotate = "tooltip")), "normal prior on the coefficient with mean 2", fixed = TRUE)
+})
+
+test_that("jsm(): scaled(x) + scaled(x):age recovers an association varying with age (T54)", {
+  skip_if_not_installed("INLA")
+  d <- fxGridData(300, 0:4, seed = 59)
+  i <- match(d$id, unique(d$id))
+  b0 <- rnorm(300, 0, 0.8)
+  d$x <- 1 + 0.3 * d$t + b0[i] + rnorm(nrow(d), 0, 0.3)
+  dy <- data.frame(id = unique(d$id), age = runif(300, -1, 1))
+  dy$y <- 0.5 + (0.6 + 0.5 * dy$age) * (1 + b0) + rnorm(300, 0, 0.3)
+  m <- jsm(list(y ~ 1 + age + scaled(x, at = list(t = 0)) + scaled(x, at = list(t = 0)):age, x ~ t + (1 | id)),
+           data = list(y = dy, x = d), keep = "samples", threads = 1)
+  a <- associations(m)
+  expect_identical(a$interaction, c(NA, "age"))
+  expect_equal(a$mean, c(0.6, 0.5), tolerance = 0.15)
+  expect_true("gamma (x -> y, t = 0):age" %in% estimatesTable(m)$parameter)
+  nd <- dy[1:3, c("id", "age")]
+  expect_equal(predict(m, list(y = nd), seed = 1)$mean, predict(m, list(y = nd), method = "refit")$mean,
+               tolerance = 0.1)
+})
+
+test_that("jsm(): a latent equation of baseline markers, latent(eta) ~ scaled(x1, at = t = 0) + ... (T54)", {
+  skip_if_not_installed("INLA")
+  d <- fxGridData(300, 0:4, seed = 60)
+  i <- match(d$id, unique(d$id))
+  b1 <- rnorm(300, 0, 0.8)
+  b2 <- rnorm(300, 0, 0.8)
+  d$x1 <- 1 + 0.3 * d$t + b1[i] + rnorm(nrow(d), 0, 0.3)
+  d$x2 <- -1 + 0.2 * d$t + b2[i] + rnorm(nrow(d), 0, 0.3)
+  dy <- data.frame(id = unique(d$id))                       # the outcome has no time
+  dy$y <- 0.2 + 0.7 * ((1 + b1) + 0.5 * (-1 + b2)) + rnorm(300, 0, 0.3)
+  m <- jsm(list(y ~ 1 + scaled(eta),
+                latent(eta) ~ 1 + scaled(x1, at = list(t = 0), coef = 1) + scaled(x2, at = list(t = 0)),
+                x1 ~ t + (1 | id), x2 ~ t + (1 | id)),
+           data = list(y = dy, x1 = d, x2 = d), threads = 1)
+  expect_named(m$inla$latentPoints$eta, "id")
+  a <- associations(m)
+  expect_equal(a$mean, c(0.7, 0.5), tolerance = 0.15)
+  expect_identical(a$at, c(NA, "t = 0"))
+  expect_match(format(latexEquation(m)), "u^{(\\mathit{eta})}_{\\mathrm{id}} &=", fixed = TRUE)
 })
 
 test_that("jsm(): scaled(x, by = arm) estimates one association per level (T54)", {
@@ -157,7 +254,7 @@ test_that("jsm(): scaled(x, by = arm) estimates one association per level (T54)"
   expect_identical(a$by, c("arm = A", "arm = B"))
   expect_equal(a$mean, c(0.4, 1.2), tolerance = 0.2)
   e <- estimatesTable(m)
-  expect_identical(e$parameter[e$type == "association"], c("gamma (x -> y, arm = A)", "gamma (x -> y, arm = B)"))
+  expect_identical(e$parameter[e$type == "association"], c("gamma (x -> y, t = 0, arm = A)", "gamma (x -> y, t = 0, arm = B)"))
   nd <- data.frame(id = c("S001", "S002"), arm = c("A", "B"))
   expect_equal(predict(m, list(y = nd), seed = 1)$mean, predict(m, list(y = nd), method = "refit")$mean,
                tolerance = 0.05)
@@ -607,7 +704,7 @@ test_that("hyperTable() carries link / group / effect columns that the accessors
   m <- fxModel("multi")
   ht <- hyperTable(m)
   expect_true(all(hyperInternalColumns %in% names(ht)))
-  expect_equal(hyperInternalColumns, c("short", "link", "group", "effect", "effect2", "by", ".inla"))
+  expect_equal(hyperInternalColumns, c("short", "link", "group", "effect", "effect2", "by", "at", "mod", ".inla"))
   expect_equal(ht$short[ht$type == "family"], "prec")                     # gaussian x1 only
   expect_equal(hyperTable(fxModel("beta"))$short[1:2], c("phi", "prec"))  # beta: phi; gaussian x1: prec
   expect_equal(ht$link[ht$type == "association"], c("x1", "x2", "x2"))
@@ -648,6 +745,18 @@ test_that("associations() equal the association rows of hyperparameters()", {
     expect_equal(a[statCols], `rownames<-`(ha[statCols], NULL), info = nm)
     expectOrderedStats(a)
   }
+})
+
+test_that("fixedEffects() / hyperparameters() / associations(): `response` selects rows (T54)", {
+  m <- fxModel("multi")
+  fe <- fixedEffects(m, c("x2", "k"))
+  expect_equal(unique(fe$response), c("k", "x2"))
+  expect_equal(fe, {a <- fixedEffects(m); a <- a[a$response %in% c("k", "x2"), ]; rownames(a) <- NULL; a})
+  expect_equal(unique(hyperparameters(m, "x1")$response), "x1")
+  a <- associations(m, "x2")
+  expect_equal(paste(a$outcome, a$longitudinal), c("k x2", "cnt x2"))
+  expect_equal(nrow(associations(m, "cnt")), 1L)
+  expect_error(fixedEffects(m, "nope"), "Unknown response\\(s\\): nope")
 })
 
 test_that("associations(): one row per scaled() term, in formula order", {

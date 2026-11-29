@@ -8,6 +8,7 @@ jsm(
   form = NULL,
   data = NULL,
   family = NULL,
+  prior = NULL,
   time = NULL,
   na.action = stats::na.pass,
   keep = character(),
@@ -36,6 +37,12 @@ vector is accepted too), meaning the family's constructor with its
 defaults (\code{\link[=inlaFamily]{inlaFamily()}} for likelihoods without a constructor; names are
 validated when INLA is installed). Responses not listed get
 \code{\link[=gaussianFamily]{gaussianFamily()}}.}
+
+\item{prior}{Priors of the fixed effects (T54): a named list (names = responses, also latent
+equations) whose elements are a \code{\link[=normalCoef]{normalCoef()}} (every fixed effect of that response) or a named
+list of them, named by term as \code{\link[=fixedEffects]{fixedEffects()}} names the rows (\code{"(Intercept)"}, \code{"t"}, \code{"armB"}),
+e.g. \code{list(y = list(t = normalCoef(0, 1)), x = normalCoef(0, 100))}. Fixed effects without one
+keep INLA's default, a normal with mean 0 and precision 0.001 (SD about 31.6).}
 
 \item{time}{Name of the time variable (optional): a numeric covariate of at
 least one formula. It is the horizontal axis of the plots and is reported by

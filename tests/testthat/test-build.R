@@ -146,6 +146,44 @@ test_that("prepareData(): character, factor and numeric grouping variables give 
   expect_equal(ifac$stacks, ic$stacks)
 })
 
+test_that("buildInlaFormula(): numeric group levels are in numeric order (T54: rw1 / ar1 neighbours)", {
+  d <- fxSmallData()
+  d$wk <- rep(c(1, 2, 10), 4)
+  f <- collectFormulas(list(y ~ t + scaled(x), x ~ t + re(1 | wk, model = "rw1")))
+  inl <- buildSmall(f, d)
+  expect_equal(inl$levels$x_1_wk, paste0("x|1|", c(1, 2, 10)))
+  # the zero equations' group levels too (an outcome measured at weeks 1 and 10 only)
+  dl <- list(y = d[d$wk != 2, c("id", "t", "wk", "y")], x = d)
+  inl2 <- buildInlaFormula(f, prepareData(f, dl))
+  expect_equal(inl2$levels$x_1_wk, paste0("x|1|", c(1, 2, 10)))
+  expect_equal(sortLevels(c("b", "a", "c")), c("a", "b", "c"))
+  expect_equal(sortLevels(c("10", "9", "-1.5")), c("-1.5", "9", "10"))
+  expect_equal(sortLevels(character()), character())
+})
+
+test_that("prepareData(): the response of outcome(name = variable) is a copy of the variable (T54)", {
+  d <- fxSmallData()
+  d$time <- d$t + 1
+  d$cause <- rep(0:2, 4)
+  f <- collectFormulas(list(outcome(death = time) | event(cause == 1) ~ 1 + scaled(x),
+                            outcome(relapse = time) | event(cause == 2) ~ 1 + scaled(x), x ~ t + (1 | id)),
+                       family = list(death = "exponentialsurv", relapse = "exponentialsurv"))
+  p <- prepareData(f, d)
+  expect_equal(p$out$death$death, d$time)
+  expect_equal(p$out$relapse$relapse, d$time)
+  expect_false("time" %in% names(p$out$death))
+  # prepared data (no `time`) pass again (predict(), update())
+  strip <- function(df) df[setdiff(names(df), ".key")]
+  expect_equal(prepareData(f, list(death = strip(p$out$death), relapse = strip(p$out$relapse),
+                                   x = strip(p$long$x)))$out$death$death, d$time)
+  d2 <- d
+  d2$death <- 1
+  expect_error(prepareData(f, d2), "formula named 'death' \\(response `time`\\) clashes with the column `death`")
+  expect_error(prepareData(f, d[setdiff(names(d), "time")]), "not found in `data`: time")
+  inl <- buildInlaFormula(f, p)
+  expect_named(inl$responses, c("death", "relapse", "x"), ignore.order = TRUE)
+})
+
 test_that("prepareData(): site:id grouping gives a factor column, a syntactic index and ':' labels", {
   d <- fxSmallData()
   f <- collectFormulas(list(y ~ t + (1 | site:id) + scaled(x), x ~ t + (1 | id)))
@@ -906,6 +944,62 @@ test_that("buildInlaFormula(): scaled(x, at = ) evaluates the marker at the give
                    fit = FALSE), "gives `t` a value that is not a number, but it is numeric in the data of x")
 })
 
+test_that("buildInlaFormula(): several scaled() terms of one marker with different `at` share its zero field (T54)", {
+  d <- t53Data()
+  dy <- data.frame(id = unique(d$x$id), y = seq_len(8))
+  f <- list(y ~ scaled(x, at = list(t = 0)) + scaled(x, at = list(t = 2)), x ~ t + (1 | id))
+  m <- jsm(f, data = list(x = d$x, y = dy), fit = FALSE)
+  sc <- m$inla$scaled
+  expect_named(sc, c("y_x_at1", "y_x_at2"))
+  expect_identical(unname(vapply(sc, `[[`, "", "index")), c("y_FROM_x_id_t_at1", "y_FROM_x_id_t_at2"))
+  expect_identical(unname(vapply(sc, `[[`, "", "at")), c("t = 0", "t = 2"))
+  expect_length(m$inla$zero, 1L)
+  expect_identical(unique(unname(vapply(sc, function(s) s$term$copy, ""))), "x_TO_y_id_t")
+  # the zero rows: the union of both terms' rows; each copy points at its own
+  z <- m$inla$stacks$x$y
+  expect_setequal(z$x_TO_y_id_t, paste0("x|TO|y|", rep(unique(d$x$id), 2), "|", rep(c(0, 2), each = 8)))
+  st <- m$inla$stacks$y$main
+  expect_identical(st$y_FROM_x_id_t_at1, paste0("x|TO|y|", dy$id, "|0"))
+  expect_identical(st$y_FROM_x_id_t_at2, paste0("x|TO|y|", dy$id, "|2"))
+  expect_identical(summarizeData(m$forms, list(x = d$x, y = dy))$zero$rows, 16L)
+  expect_identical(latentHyperRows(m$inla)$parameter[latentHyperRows(m$inla)$type == "association"],
+                   c("gamma (x -> y, t = 0)", "gamma (x -> y, t = 2)"))
+  expect_match(capture.output(print(m)), "Associations:  y <- x (t = 0), x (t = 2)", fixed = TRUE, all = FALSE)
+  tex <- format(latexEquation(m))
+  expect_match(tex, "\\gamma_{y,x,1}\\,u^{(x \\to y)}_{\\mathrm{id}[i],0} + \\gamma_{y,x,2}\\,u^{(x \\to y)}_{\\mathrm{id}[i],2}",
+               fixed = TRUE)
+  expect_length(gregexpr("0 &=", tex, fixed = TRUE)[[1L]], 1L)             # one zero equation
+  links <- diagramLinks(m$forms$out)
+  expect_equal(nrow(links), 1L)
+  expect_identical(links$at, "t = 0; t = 2")
+  # identical `at` (or none twice) stays an error
+  expect_error(collectFormulas(list(y ~ scaled(x, at = list(t = 0)) + scaled(x, at = list(t = 0)), x ~ t + (1 | id))),
+               "more than once for: x \\(several scaled\\(\\) terms of one target need different `at`\\)")
+})
+
+test_that("buildInlaFormula(): scaled(x):z is a second copy of the field weighted by z (T54)", {
+  d <- t53Data()
+  dy <- data.frame(id = unique(d$x$id), z = seq(-1, 1, length.out = 8), y = 1:8)
+  m <- jsm(list(y ~ scaled(x, at = list(t = 0)) + scaled(x, at = list(t = 0)):z, x ~ t + (1 | id)),
+           data = list(x = d$x, y = dy), fit = FALSE)
+  sc <- m$inla$scaled
+  expect_identical(unname(vapply(sc, `[[`, "", "index")), c("y_FROM_x_id_t", "y_FROM_x_id_t_Xz"))
+  expect_identical(sc[[2L]]$weight, "y_FROM_x_id_t_Xz_W")
+  expect_length(m$inla$zero, 1L)
+  st <- m$inla$stacks$y$main
+  expect_equal(st$y_FROM_x_id_t_Xz_W, dy$z)
+  expect_identical(st$y_FROM_x_id_t_Xz, st$y_FROM_x_id_t)
+  expect_match(deparse1(m$inla$formula), "f(y_FROM_x_id_t_Xz, y_FROM_x_id_t_Xz_W, copy = \"x_TO_y_id_t\"", fixed = TRUE)
+  h <- latentHyperRows(m$inla)
+  expect_identical(h$parameter[h$type == "association"], c("gamma (x -> y, t = 0)", "gamma (x -> y, t = 0):z"))
+  expect_match(format(latexEquation(m)), "\\gamma_{y,x,z}\\,z_{i}\\,u^{(x \\to y)}_{\\mathrm{id}[i],0}", fixed = TRUE)
+  expect_identical(diagramLinks(m$forms$out)$at, "t = 0; t = 0:z")
+  # z must be numeric
+  dy$z <- letters[1:8]
+  expect_error(jsm(list(y ~ scaled(x, at = list(t = 0)):z, x ~ t + (1 | id)), data = list(x = d$x, y = dy), fit = FALSE),
+               "`z` in scaled\\(x\\):z .* must be numeric.*scaled\\(x, by = z\\)")
+})
+
 test_that("buildInlaFormula(): scaled(x, by = g) gives one copy per level, used by its rows (T54)", {
   d <- t53Data()
   dy <- data.frame(id = unique(d$x$id), arm = factor(rep(c("B", "A"), 4), levels = c("B", "A")), y = 1:8)
@@ -922,7 +1016,7 @@ test_that("buildInlaFormula(): scaled(x, by = g) gives one copy per level, used 
   h <- latentHyperRows(m$inla)
   h <- h[h$type == "association", ]
   expect_identical(h$by, c("arm = B", "arm = A"))
-  expect_identical(h$parameter, c("gamma (x -> y, arm = B)", "gamma (x -> y, arm = A)"))
+  expect_identical(h$parameter, c("gamma (x -> y, t = 0, arm = B)", "gamma (x -> y, t = 0, arm = A)"))
   expect_match(format(latexEquation(m)), "\\gamma_{y,x,\\mathrm{arm}[i]}", fixed = TRUE)
   expect_match(capture.output(print(m)), "y <- x (t = 0, by arm)", fixed = TRUE, all = FALSE)
   # a latent target: one copy of the latent field per level

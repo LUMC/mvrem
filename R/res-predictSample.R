@@ -206,7 +206,9 @@ etaSampler <- function(object, inlNew, dr, nsamples) {
       if (!any(used)) next
       zrows <- zst[match(st[[sc$index]][used], zst[[z$index]]), , drop = FALSE]
       gamma <- hyperRow(paste0("Beta for ", sc$index), "association")
-      eta[used, ] <- eta[used, , drop = FALSE] + etaRows(sc$long, zrows) * rep(gamma, each = sum(used))
+      # `scaled(x):z` (T54): the copy is weighted by z
+      w <- if (is.null(sc$weight)) 1 else st[[sc$weight]][used]
+      eta[used, ] <- eta[used, , drop = FALSE] + w * etaRows(sc$long, zrows) * rep(gamma, each = sum(used))
     }
     eta
   }

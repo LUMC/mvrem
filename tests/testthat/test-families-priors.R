@@ -1000,3 +1000,33 @@ test_that("inlaFamily(): without INLA the name and link are accepted with a warn
   expect_silent(gaussianFamily(link = "anylink"))   # links are validated only with INLA
 })
 
+
+test_that("collectFormulas(prior = ): priors of fixed effects by response and term (T54)", {
+  f <- collectFormulas(list(y ~ t + scaled(x), x ~ t + (1 | id)),
+                       prior = list(x = list(t = normalCoef(2, 0.5)), y = normalCoef(0, 3)))
+  expect_equal(f$long$x$fixedPrior, list(t = normalCoef(2, 0.5)))
+  expect_equal(f$out$y$fixedPrior, normalCoef(0, 3))
+  expect_error(collectFormulas(list(y ~ t + scaled(x), x ~ t), prior = list(z = normalCoef())),
+               "`prior` names do not match any response: z")
+  expect_error(collectFormulas(list(y ~ t + scaled(x), x ~ t), prior = list(x = pcSd(1))),
+               "`prior` for 'x' must be normalCoef\\(\\)")
+  expect_error(collectFormulas(list(y ~ t + scaled(x), x ~ t), prior = list(normalCoef())),
+               "`prior` must be a named list by response")
+})
+
+test_that("buildInlaFormula(): fixed-effect priors become INLA's control.fixed by column (T54)", {
+  d <- fxSmallData()
+  f <- collectFormulas(list(y ~ t + scaled(x), x ~ t + (1 | id)),
+                       prior = list(x = list(t = normalCoef(2, 0.5)), y = normalCoef(0, 3)))
+  inl <- buildSmall(f, d)
+  expect_equal(inl$controlFixed$mean, list(y_1 = 0, y_t = 0, x_t = 2))
+  expect_equal(inl$controlFixed$prec, list(y_1 = 1 / 9, y_t = 1 / 9, x_t = 4))
+  expect_equal(inlaArgumentList(inl)$control.fixed, inl$controlFixed)
+  # without priors: no control.fixed (INLA's default)
+  inl0 <- buildSmall(smallForms(), d)
+  expect_null(inl0$controlFixed)
+  expect_null(inlaArgumentList(inl0)$control.fixed)
+  # a term that is no design column of the response
+  f2 <- collectFormulas(list(y ~ t + scaled(x), x ~ t + (1 | id)), prior = list(x = list(time = normalCoef())))
+  expect_error(buildSmall(f2, d), "`prior` for 'x' names term\\(s\\) `time` that are not fixed effects of its formula \\(`\\(Intercept\\)`, `t`\\)")
+})

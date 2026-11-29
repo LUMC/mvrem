@@ -14,6 +14,14 @@ test_that("INLA: the functions mvrem and its tests call exist", {
     expect_true(is.function(getExportedValue("INLA", paste0("inla.link.inv", l))), info = l)
 })
 
+test_that("INLA: f() takes the arguments mvrem passes (checkFArguments() reads its formals, T54)", {
+  skip_if_not_installed("INLA")
+  fa <- names(formals(INLA::f))
+  expect_true(all(c("model", "copy", "values", "n", "hyper", "constr", "fixed", "order", "scale.model") %in% fa))
+  # mvrem's own arguments of re() / scaled() must not shadow f() arguments
+  expect_false(any(c("coef", "at", "by") %in% fa))
+})
+
 test_that("INLA: every family constructor names a likelihood, link and hyperparameters INLA knows", {
   skip_if_not_installed("INLA")
   lik <- INLA::inla.models()$likelihood

@@ -70,8 +70,10 @@ estimateRows <- function(x, response = NULL, marginals = FALSE) {
   feInla <- unlist(lapply(unique(fe$response), function(r) names(x$inla$fixed[[r]]$columns)))
   out$fixed <- rows(fe$response, "fixed", effLabel(fe$term), fe, f$marginals.fixed[feInla])
   a <- associations(x)
-  aBy <- if (is.null(a$by)) "" else ifelse(is.na(a$by), "", paste0(", ", a$by))
-  out$assoc <- rows(a$outcome, "association", paste0("gamma (", linkLabel(a$longitudinal, a$outcome), aBy, ")"), a,
+  na <- rep(NA_character_, nrow(a))
+  aVar <- variantSuffix(if (is.null(a$at)) na else a$at, if (is.null(a$by)) na else a$by)
+  aMod <- modSuffix(if (is.null(a$interaction)) na else a$interaction)
+  out$assoc <- rows(a$outcome, "association", paste0("gamma (", linkLabel(a$longitudinal, a$outcome), aVar, ")", aMod), a,
                     hyperMarg(associationRows(x)$.inla))
   vcs <- varianceComponentsOrNull(x, "the estimates table")
   vc <- vcs$table

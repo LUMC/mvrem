@@ -192,8 +192,9 @@ test_that("outcome(): transformed responses, family inputs inside or after it, s
 
 test_that("outcome(): malformed uses are errors", {
   expect_error(parseJsmFormula(outcome(k | trials(n)) | trials(m) ~ t), "both inside and after outcome\\(\\)")
-  expect_error(parseJsmFormula(outcome(a, b) ~ t), "outcome\\(\\) takes exactly one unnamed argument")
-  expect_error(parseJsmFormula(outcome(y = a) ~ t), "outcome\\(\\) takes exactly one unnamed argument")
+  expect_error(parseJsmFormula(outcome(a, b) ~ t), "outcome\\(\\) takes exactly one argument")
+  # a named argument names the response (T54): outcome(y = a) is the response y, a copy of a
+  expect_identical(parseJsmFormula(outcome(y = a) ~ t)$source, "a")
   expect_error(parseJsmFormula(outcome(y) ~ t, "latent"), "needs `latent\\(name\\)`")
   # an outcome() formula is no scaled() target
   expect_error(collectFormulas(list(outcome(w) ~ t, y ~ scaled(w), x ~ t, z ~ scaled(x))),
