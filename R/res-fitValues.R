@@ -17,8 +17,8 @@
 #' INLA's \eqn{\lambda = \exp(\eta)} (hazard scale, see [families]), not a
 #' mean time, and `observed` is `NA`; survival responses have no residuals.
 #'
-#' The criteria need INLA to compute them: fit with `jsm(..., criteria = TRUE)`
-#' (or `inlaOptions = list(control.compute = list(dic = TRUE, waic = TRUE, cpo = TRUE))`).
+#' The criteria need INLA to compute them: fit with `jsm(..., keep = "criteria")`
+#' (or add them with `m <- update(m, keep = "criteria")`).
 #'
 #' @inheritParams randomEffects
 #' @param type `"mean"` (default): fitted mean of the response; `"linear"`: the
@@ -39,7 +39,7 @@
 #'   unreliable) and, for the overall row, the log marginal likelihood `mlik`.
 #' @examples
 #' \dontrun{
-#' m <- jsm(list(y ~ t + scaled(x1)), list(x1 ~ t + (1 + t | id)), data = d, criteria = TRUE)
+#' m <- jsm(list(y ~ t + scaled(x1), x1 ~ t + (1 + t | id)), data = d, keep = "criteria")
 #' head(fittedValues(m, "y"))
 #' head(residuals(m, "y"))
 #' modelFit(m)
@@ -124,9 +124,8 @@ modelFit.mvremModel <- function(x, ...) {
   needFit(x)
   f <- x$fit
   if (is.null(f$dic) || is.null(f$waic) || is.null(f$cpo))
-    stop("The model was fitted without model criteria. Fit it with `jsm(..., criteria = TRUE)` ",
-         "or `refit(m, inlaOptions = list(control.compute = list(dic = TRUE, waic = TRUE, ",
-         "cpo = TRUE)))`.", call. = FALSE)
+    stop("The model was fitted without model criteria. Fit it with `jsm(..., keep = \"criteria\")` ",
+         "or `m <- update(m, keep = \"criteria\")`.", call. = FALSE)
   block <- as.character(stackRows(x$inla)$.block)
   one <- function(rows) {
     cpo <- f$cpo$cpo[rows]
@@ -151,4 +150,17 @@ modelFit.mvremModel <- function(x, ...) {
                stringsAsFactors = FALSE)
   rownames(out) <- NULL
   out
+}
+
+# The posterior of a latent equation's field at its evaluation points (fittedValues()):
+# `response`, the point's variables, the summaries of the field matched by its labels.
+latentValues <- function(x, r) {
+  lf <- x$inla$latent[[r]]
+  pts <- x$inla$latentPoints[[r]]
+  sr <- x$fit$summary.random[[lf$index]]
+  rows <- match(latentLabels(pts, r, lf$vars, x$inla$naming), sr$ID)
+  if (anyNA(rows))
+    stop("Internal error: latent field of '", r, "' lacks evaluation points.", call. = FALSE)
+  tab <- statTable(sr[rows, setdiff(names(sr), "ID"), drop = FALSE])
+  cbind(data.frame(response = rep(r, nrow(pts)), stringsAsFactors = FALSE), pts, tab)
 }

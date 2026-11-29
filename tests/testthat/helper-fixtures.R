@@ -7,8 +7,8 @@
 #                         k, n, cnt, pt) for structural tests that need no fit
 #   fxSpec(name)          the jsm() arguments of a reference model
 #   fxForms(name)         collectFormulas() result of a reference model
-#   fxModel(name, fit)    jsm() model, fitted with criteria = TRUE; fit = FALSE builds it
-#                         without INLA (and without criteria); skips if INLA is missing or
+#   fxModel(name, fit)    jsm() model, fitted with keep = "criteria"; fit = FALSE builds it
+#                         without INLA (and without keep); skips if INLA is missing or
 #                         the fit fails (the failure is cached, the fit is not retried)
 #   fxWarnings(name, fit) the warnings raised while building / fitting the fixture
 #   fxPredict(name)       predict() of the fitted "multi" model on fxNewdata (cached)
@@ -23,7 +23,7 @@
 #            cnt | exposure(pt) (poisson) ~ grp + scaled(x2);
 #            x1 ~ t + (1 + t | id);  x2 ~ t + (1 | id)  (x2 poisson)         [one data frame]
 #   "surv"   time | event(status) (weibull) ~ 1 + scaled(x1);  x1 ~ t + (1 + t | id)
-#                                                                          [dataOut / dataLong]
+#                                                                          [data list by response]
 #   "priors" every prior kind, an outcome RE on `site`, two blocks on one group, a `||`
 #            block, non-default family hyperparameters:
 #            yg (gaussian, prec = pcSd) ~ t + re(1 | site, pcSd) + scaled(x1, normalCoef(0, 2))
@@ -89,21 +89,21 @@ fxNewdata <- data.frame(id = c("N1", "N2", "N3", "S01", "S01"), t = c(0, 1, 2, 2
 
 fxSpec <- function(name) {
   switch(name,
-    beta = list(formOut = list(y ~ t + scaled(x1)),
-                formLong = list(x1 ~ t + (1 + t | id)),
+    beta = list(out = list(y ~ t + scaled(x1)),
+                long = list(x1 ~ t + (1 + t | id)),
                 data = fxData()$long, family = list(y = betaFamily())),
-    multi = list(formOut = list(k | trials(n) ~ t + scaled(x1) + scaled(x2),
+    multi = list(out = list(k | trials(n) ~ t + scaled(x1) + scaled(x2),
                                 cnt | exposure(pt) ~ grp + scaled(x2)),
-                 formLong = list(x1 ~ t + (1 + t | id), x2 ~ t + (1 | id)),
+                 long = list(x1 ~ t + (1 + t | id), x2 ~ t + (1 | id)),
                  data = fxData()$long,
                  family = list(k = binomialFamily(), cnt = poissonFamily(), x2 = poissonFamily())),
-    surv = list(formOut = list(time | event(status) ~ 1 + scaled(x1)),
-                formLong = list(x1 ~ t + (1 + t | id)),
-                dataOut = fxData()$surv, dataLong = fxData()$long[c("id", "t", "x1")],
+    surv = list(out = list(time | event(status) ~ 1 + scaled(x1)),
+                long = list(x1 ~ t + (1 + t | id)),
+                data = list(time = fxData()$surv, x1 = fxData()$long[c("id", "t", "x1")]),
                 family = list(time = weibullSurvFamily())),
-    priors = list(formOut = list(yg ~ t + re(1 | site, prior = pcSd(1)) + scaled(x1, prior = normalCoef(0, 2)) +
+    priors = if (!requireNamespace("lme4", quietly = TRUE)) testthat::skip("lme4 (data-scaled priors) is not installed") else list(out = list(yg ~ t + re(1 | site, prior = pcSd(1)) + scaled(x1, prior = normalCoef(0, 2)) +
                                    scaled(x2) + scaled(x3)),
-                  formLong = list(x1 ~ t + re(1 + t | id, prior = wishartPrec(scale = "data")),
+                  long = list(x1 ~ t + re(1 + t | id, prior = wishartPrec(scale = "data")),
                                   x2 ~ t + re(1 | id, prior = halfCauchySd(1)) + re(0 + t | id, prior = halfNormalSd(0.5)),
                                   x3 ~ t + re(1 + t || id, prior = gammaPrec(1, 0.01))),
                   data = fxData()$long,
@@ -113,9 +113,12 @@ fxSpec <- function(name) {
     stop("unknown fixture ", name))
 }
 
+# The jsm() arguments of a fixture spec: the outcome and longitudinal formulae as one list.
+fxArgs <- function(s) c(list(form = c(s$out, s$long)), s[setdiff(names(s), c("out", "long"))])
+
 fxForms <- function(name) {
   s <- fxSpec(name)
-  collectFormulas(s$formOut, s$formLong, family = s$family)
+  collectFormulas(c(s$out, s$long), family = s$family)
 }
 
 fxModel <- function(name, fit = TRUE) {
@@ -125,7 +128,7 @@ fxModel <- function(name, fit = TRUE) {
     s <- fxSpec(name)
     warns <- character()
     m <- withCallingHandlers(
-      suppressMessages(do.call(jsm, c(s, list(fit = fit, criteria = fit)))),
+      suppressMessages(do.call(jsm, c(fxArgs(s), list(fit = fit, keep = if (fit) "criteria")))),
       warning = function(w) { warns <<- c(warns, conditionMessage(w)); invokeRestart("muffleWarning") })
     .fx[[paste0(key, "_warnings")]] <- warns
     .fx[[key]] <- if (fit && is.null(inlaFit(m))) "failed" else m
@@ -135,7 +138,7 @@ fxModel <- function(name, fit = TRUE) {
 }
 
 # An UNFITTED reference model with extra jsm() arguments (e.g. fxBuild("beta", threads = 2)).
-fxBuild <- function(name, ...) suppressMessages(do.call(jsm, c(fxSpec(name), list(fit = FALSE), list(...))))
+fxBuild <- function(name, ...) suppressMessages(do.call(jsm, c(fxArgs(fxSpec(name)), list(fit = FALSE), list(...))))
 
 # A small balanced grid: n subjects (S01, ...) at the visit times `times`, with a seed; the
 # responses are added by the test.
@@ -149,9 +152,8 @@ fxSurvivalArm <- function() {
   testthat::skip_if_not_installed("INLA")
   if (is.null(.fx$survArm)) {
     s <- fxSpec("surv")
-    s$dataOut$arm <- factor(rep(c("A", "B"), length.out = nrow(s$dataOut)))
-    m <- suppressWarnings(suppressMessages(do.call(jsm, c(s, list(
-      inlaOptions = list(control.compute = list(config = TRUE)))))))
+    s$data$time$arm <- factor(rep(c("A", "B"), length.out = nrow(s$data$time)))
+    m <- suppressWarnings(suppressMessages(do.call(jsm, c(fxArgs(s), list(keep = "samples")))))
     .fx$survArm <- if (is.null(inlaFit(m))) "failed" else m
   }
   if (identical(.fx$survArm, "failed")) testthat::skip("INLA fit of fixture surv + arm failed")
@@ -177,4 +179,20 @@ withNullDevice <- function(expr) {
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
   force(expr)
+}
+
+# The data of the removed pair style (`dataOut` / `dataLong`) as one list named by response: `out`
+# (a data frame shared by the outcomes, or a list named by outcome) and `long` (likewise for the
+# longitudinal responses). `forms`: a collectFormulas() result or a list of formulae.
+pairData <- function(forms, out, long) {
+  if (is.null(forms$out)) {
+    p <- splitParsed(forms)$parsed
+    role <- vapply(p, `[[`, "", "part")
+    resp <- vapply(p, `[[`, "", "response")
+    forms <- list(out = stats::setNames(nm = resp[role == "out"]), long = stats::setNames(nm = resp[role == "long"]))
+  }
+  part <- function(d, resp) {
+    if (is.null(d)) list() else if (is.data.frame(d)) stats::setNames(rep(list(d), length(resp)), resp) else d
+  }
+  c(part(out, names(forms$out)), part(long, names(forms$long)))
 }

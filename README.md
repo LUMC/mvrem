@@ -112,8 +112,12 @@ outcome data; the outcome uses $\gamma u$.
 - **Family inputs** after the response: `k | trials(n) ~ ...` (binomial),
   `cnt | exposure(pt) ~ ...` (counts), `time | event(status) ~ ...` (survival),
   `x | weights(w) ~ ...` (observation weights).
-- **Data**: one data frame for all formulae, or a list named by response; `dataOut` /
-  `dataLong` for separate outcome and marker data.
+- **Outcomes without a link**: `outcome(z) ~ 1 + t + (1 | id)` marks a formula as an outcome when
+  it has no `scaled()` term (every other formula without `scaled()` is a marker).
+- **Data**: one data frame for all formulae, or a list named by response (different data, e.g.
+  other visit times, per formula). Gaussian markers and outcomes should be of
+  order 1 (SD between about 0.05 and 10; `jsm()` warns otherwise): rescale them on the
+  left-hand side, `I(x1 / 100) ~ ...`.
 - **Families**: `family = list(y = betaFamily(), k = binomialFamily(link = "probit"), cnt =
   "poisson")`; responses not listed are Gaussian.
 
@@ -143,9 +147,9 @@ The scale of a random-effect prior can be taken from an lme4 fit of the same for
 | `fittedValues()`, `residuals()`, `modelFit()` | fitted means and residuals; DIC, WAIC, log score |
 | `survivalCurves()` | Kaplan-Meier and model survival curves of a survival outcome (also in `plot()`) |
 | `predict(m, newdata)` | posterior of the mean for new subjects or new times; `plot()` of the result |
-| `plot()`, `plotResiduals()`, `plotRandomEffects()`, `plotVarianceComponents()`, `plotFixedEffects()`, `plotAssociations()` | data and fit, diagnostics, posteriors |
+| `plot()`, `plotResiduals()`, `plotRandomEffects()`, `plotVarianceComponents()`, `plotEstimates()` | data and fit, diagnostics, posteriors |
 | `plotModel()`, `latexEquation()` | diagram and equations of the model |
-| `update()`, `refit()` | re-run with changed arguments or INLA options |
+| `update()` | re-run with changed arguments; `update(m, fit = TRUE)`, `update(m, keep = "samples")` refit only |
 | `inlaFormula()`, `inlaData()`, `inlaArguments()`, `inlaFit()` | what was given to INLA, and its result |
 
 `jsm(..., fit = FALSE)` builds the model without running INLA, so it can be inspected first.

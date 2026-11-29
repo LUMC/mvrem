@@ -7,7 +7,7 @@
   var KIND = { obs: "observed", fit: "fitted", res: "residual", pred: "predicted", predInt: "95% bound",
                fitMissing: "predicted (missing observation)", censored: "censored" };
   // default colours of elements without a `color` in the spec: the widget tones of plotColors
-  // in R/plotUtils.R (subject lines, fitted lines, accent) and the interval lines
+  // in R/viz-plotUtils.R (subject lines, fitted lines, accent) and the interval lines
   var COL = { subject: "#c9c9c9", accentLight: "#9cc3e3", accent: "#1b6ca8", interval: "#9a9a9a" };
 
   var CSS = [
@@ -81,7 +81,7 @@
 
   function arr(v) { return v === null || v === undefined ? [] : [].concat(v); }
 
-  // Point symbols of shapeBy (the names of plotShapes in R/plotUtils.R): SVG path data of a
+  // Point symbols of shapeBy (the names of plotShapes in R/viz-plotUtils.R): SVG path data of a
   // filled symbol of "radius" r at (x, y); "circle" is drawn as a <circle>.
   function symbolPath(shape, x, y, r) {
     function poly(pts, ang) {

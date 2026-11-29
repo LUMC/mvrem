@@ -1,3 +1,67 @@
+# mvrem 0.3.0
+
+Breaking changes to the interface of `jsm()` (before 1.0, without a transition release):
+
+* One list of formulae only: the pair style `jsm(<outcomes>, <longitudinal>, data)` and the
+  arguments `formOut`, `formLong`, `dataOut`, `dataLong`, `familyOut` and `familyLong` are removed
+  (also from `collectFormulas()`, `prepareData()` and `summarizeData()`). Data for separate
+  formulae go in `data` as a list named by response; families in `family`. An old-style call
+  gives an error that says how to rewrite it.
+* `outcome(z) ~ ...` on the left-hand side marks an outcome without a `scaled()` term (the only
+  thing the pair style was still needed for); `outcome(k) | trials(n) ~ ...` and
+  `outcome(log(z)) ~ ...` work as for any response.
+* `jsm(keep = c("criteria", "samples"))` replaces `criteria = TRUE` and the
+  `inlaOptions = list(control.compute = list(config = TRUE))` needed by
+  `predict(method = "sample")` and the bands of `survivalCurves()`.
+* `naming` and `zeroLogPrec` moved into `jsm(control = list(naming = , zeroLogPrec = ))` (the
+  options `mvrem.naming` / `mvrem.zeroLogPrec` still set the defaults).
+* `refit()` is removed: `update(m, fit = TRUE)` fits a model built with `fit = FALSE` (or one INLA
+  failed on). `update()` with only `fit`, `verbose`, `threads`, `inlaOptions` or `keep` fits the
+  stored model again without rebuilding it, e.g. `update(m, keep = "samples")`.
+* `plotFixedEffects()` and `plotAssociations()` are replaced by `plotEstimates()`: forest plots
+  (or posterior densities, `type = "density"`) of all parameters of `estimatesTable()`, one panel
+  per response and kind (fixed effects, associations, standard deviations, correlations, family
+  parameters); `which` selects the kinds, e.g. `plotEstimates(m, which = c("fixed", "association"))`.
+* `inlaFamilies()` and `controlFamily()` are no longer exported (INLA's likelihoods:
+  `INLA::inla.list.models("likelihood")`). The pipeline steps behind `jsm()` (`collectFormulas()`,
+  `prepareData()`, `buildInlaFormula()`, ...) are grouped in the help ("pipeline steps").
+* `lme4` moved from Imports to Suggests: `prepareData()` builds the grouping factors without it;
+  only the data-scaled priors (`wishartPrec(scale = "data")`, `pcSd(u = "data")`, ...) need it, and
+  say so when it is missing.
+* Internal: a test file of the INLA internals mvrem relies on (`devtools::test(filter = "inla")`
+  after an INLA upgrade).
+
+* A model of a single longitudinal formula, `jsm(x ~ t + (1 | id), data = d)`, is allowed: a mixed
+  model without outcomes or links, with every result function, plot and prediction method. Two or
+  more formulae still need every longitudinal one linked by a `scaled()` term.
+* `scaled(x, at = list(t = 0))` links an outcome to the marker at other values of the marker's
+  covariates: at baseline (the outcome data then need no time column, e.g. one outcome per
+  subject), at a lag (`at = list(t = t - 1)`) or at a time of the outcome's data
+  (`at = list(t = tEntry)`). Shown in `print()` and `latexEquation()`.
+* `scaled(x, by = arm)` estimates one association per level of a categorical variable of the
+  outcome data (e.g. a different effect of the marker per treatment arm); `associations()` gets a
+  column `by`, `estimatesTable()` rows `gamma (x -> y, arm = A)`.
+* Bug fixed (T53): data-dependent terms of a formula (`scale(t)`, `poly(t, 2)`, `splines::ns(t, 2)`,
+  `bs()`) were recomputed on the rows that link a marker to an outcome (and on a latent equation's
+  points and the rows of `predict()`), so the outcome saw another marker than the one fitted: with
+  `scale(t)` the outcome's intercept was wrong, `predict(method = "sample")` disagreed with
+  `"refit"`, and `ns()` failed when the outcome was measured at one time. They now keep their
+  centring, scaling and knots from the response's own data, as `predict.lm()` does.
+* lme4's nested grouping `(1 | site/id)` is an error giving the blocks to write instead,
+  `(1 | site) + (1 | site:id)`; before, it silently became `(1 | site:id)` alone.
+* `jsm()` warns when a response modelled on its own scale (Gaussian, Student-t) is far from unit
+  scale (SD outside 0.05 to 10), or when the size of an association, SD(outcome) / SD(marker), is
+  outside 0.1 to 50. In simulations such models gave wrong estimates without any error (or INLA
+  failed); the warning gives the rescaling to use on the left-hand side, e.g. `I(x1 / 100) ~ ...`.
+  See `?jsm`, "Scale of the responses".
+* `fillValue()`, which builds the INLA labels, is vectorised: building a model with large data is
+  several times faster (64,000 stack rows: 9.8 s -> 1.4 s).
+* With several threads INLA's results vary slightly between identical runs; `jsm(threads = 1)`
+  makes them repeat exactly (documented; the package's tests now fit single-threaded).
+
+* Internal: the source files are grouped by layer (`util-`, `spec-`, `data-`, `build-`, `fit-`, `res-`,
+  `viz-`), and a test checks that no layer uses one above it. No change for users.
+
 # mvrem 0.2.0
 
 * Latent equations (E38): `latent(eta) ~ 1 + t + (1 | id) + scaled(x1) + scaled(x2)` is an

@@ -65,9 +65,6 @@ modelZeroLogPrec <- function(x)
 latentLogPrec <- function(p, zeroLogPrec)
   if (is.null(p$spec$logPrec)) zeroLogPrec else p$spec$logPrec
 
-# The latent equations named in an outcome's scaled() terms.
-latentTargets <- function(o, latent) intersect(scaledTargets(o), names(latent))
-
 # The variables a latent equation is evaluated at: its groups and covariates and those of its
 # longitudinal targets (the order of linkedVariables()).
 latentVariables <- function(p, long) linkedVariables(p, long)
@@ -94,19 +91,6 @@ latentPoints <- function(forms, data) {
     res[[L]] <- pts
   }
   res
-}
-
-# The posterior of a latent equation's field at its evaluation points (fittedValues()):
-# `response`, the point's variables, the summaries of the field matched by its labels.
-latentValues <- function(x, r) {
-  lf <- x$inla$latent[[r]]
-  pts <- x$inla$latentPoints[[r]]
-  sr <- x$fit$summary.random[[lf$index]]
-  rows <- match(latentLabels(pts, r, lf$vars, x$inla$naming), sr$ID)
-  if (anyNA(rows))
-    stop("Internal error: latent field of '", r, "' lacks evaluation points.", call. = FALSE)
-  tab <- statTable(sr[rows, setdiff(names(sr), "ID"), drop = FALSE])
-  cbind(data.frame(response = rep(r, nrow(pts)), stringsAsFactors = FALSE), pts, tab)
 }
 
 # Is the scale of latent equation L fixed by a fixed coefficient of one of its links

@@ -2,6 +2,8 @@
 # halfNormalSd(scale = "data"), halfCauchySd(scale = "data"), gammaPrec(rate = "data"),
 # resolved per effect from an lme4 fit of the block's formula.
 
+skip_if_not_installed("lme4")                        # Suggests: the data-scaled priors fit lme4
+
 dataRules <- function() dataPriorRules
 
 # x3 of fxData(): `||` block, gaussian
@@ -126,6 +128,16 @@ test_that("resolveEffectPriors(): glmer for Poisson and binomial responses", {
   expect_equal(r[[1]]$args$scale, dataRules()$halfNormalScale * s, tolerance = 1e-3)
 })
 
+test_that("resolveEffectPriors(): a binomial response with a probit link is fitted with that link", {
+  d <- fxData()$long
+  b <- dataBlock(k | trials(n) ~ t + re(1 | id, prior = halfNormalSd("data")), binomialFamily(link = "probit"))
+  fit <- suppressWarnings(suppressMessages(lme4::glmer(cbind(k, n - k) ~ t + (1 | id), d,
+                                                       family = binomial(link = "probit"))))
+  s <- max(sqrt(lme4::VarCorr(fit)$id[1]), dataRules()$floor)
+  r <- suppressWarnings(resolveEffectPriors(halfNormalSd("data"), b$p, b$df, "(Intercept)", b$p$re[[1]]))
+  expect_equal(r[[1]]$args$scale, dataRules()$halfNormalScale * s, tolerance = 1e-3)
+})
+
 test_that("resolveEffectPriors(): a zero lme4 SD falls back to a fraction of the residual SD with a warning", {
   d <- fxGridData(30, 0:3, seed = 11)
   d$x <- 1 + 0.5 * d$t + rnorm(nrow(d), sd = 0.5)            # no subject effect at all
@@ -144,7 +156,7 @@ test_that("resolveEffectPriors(): a zero lme4 SD falls back to a fraction of the
   expect_equal(vapply(r$value, function(x) x$args$sdData, 0), floor, tolerance = 1e-4)
   expect_equal(r$value[[2]]$args$u, dataRules()$pcU * floor[2], tolerance = 1e-4)
   # the same warning reaches buildInlaFormula()
-  f <- collectFormulas(list(y ~ scaled(x)), list(x ~ t + re(1 + t || id, prior = pcSd(u = "data"))))
+  f <- collectFormulas(list(y ~ scaled(x), x ~ t + re(1 + t || id, prior = pcSd(u = "data"))))
   expect_warning(buildInlaFormula(f, prepareData(f, d)), "small \\(or zero: singular fit\\) SD")
 })
 
@@ -163,7 +175,7 @@ test_that("data-scaled scalar priors: other families are an error naming the blo
 # INLA formula, LaTeX, notes
 
 test_that("buildInlaFormula(): each effect of a `||` block gets its own resolved hyper in f()", {
-  f <- collectFormulas(list(y ~ t + scaled(x3)), list(x3 ~ t + re(1 + t || id, prior = pcSd(u = "data"))))
+  f <- collectFormulas(list(y ~ t + scaled(x3), x3 ~ t + re(1 + t || id, prior = pcSd(u = "data"))))
   inl <- buildInlaFormula(f, prepareData(f, fxData()$long))
   ref <- lmerX3()
   rnd <- inl$random$x3
@@ -181,7 +193,7 @@ test_that("buildInlaFormula(): gamma / half-normal / half-Cauchy hypers from the
   ref <- lmerX3()
   R <- dataRules()
   build <- function(pr) {
-    f <- collectFormulas(list(y ~ t + scaled(x3)), list(x3 ~ t + re(1 + t || id, prior = pr)))
+    f <- collectFormulas(list(y ~ t + scaled(x3), x3 ~ t + re(1 + t || id, prior = pr)))
     buildInlaFormula(f, prepareData(f, fxData()$long))$random$x3
   }
   h <- hyperOf(build(gammaPrec(rate = "data"))[[2]]$terms[[1]])
@@ -195,7 +207,7 @@ test_that("buildInlaFormula(): gamma / half-normal / half-Cauchy hypers from the
 })
 
 test_that("latexEquation(): \\hat{s}_{data} without data, the resolved numbers per effect with data", {
-  f <- collectFormulas(list(y ~ t + scaled(x3)), list(x3 ~ t + re(1 + t || id, prior = pcSd(u = "data"))))
+  f <- collectFormulas(list(y ~ t + scaled(x3), x3 ~ t + re(1 + t || id, prior = pcSd(u = "data"))))
   without <- format(latexEquation(f))
   expect_match(without, r"(\mathrm{Exp}\left(\frac{3}{6\,\hat{s}_{k,\mathrm{data}}}\right))", fixed = TRUE)
   expect_match(without, r"(> 6\,\hat{s}_{k,\mathrm{data}}\right) = 0.05, \quad k = 0, 1)", fixed = TRUE)
@@ -211,13 +223,13 @@ test_that("latexEquation(): \\hat{s}_{data} without data, the resolved numbers p
   expectWellFormed(with)
   expectWellFormed(latexEquation(f))
   # single effect: no k index on s
-  f1 <- collectFormulas(list(y ~ t + scaled(x1)), list(x1 ~ t + re(1 | id, prior = halfNormalSd("data"))))
+  f1 <- collectFormulas(list(y ~ t + scaled(x1), x1 ~ t + re(1 | id, prior = halfNormalSd("data"))))
   l1 <- format(latexEquation(f1))
   expect_match(l1, r"(\mathcal{N}^{+}\left(0, \left(\left(2\,\hat{s}_{\mathrm{data}}\right)^{-2}\right)^{-1}\right))",
                fixed = TRUE)
-  f2 <- collectFormulas(list(y ~ t + scaled(x1)), list(x1 ~ t + re(1 | id, prior = gammaPrec(rate = "data"))))
+  f2 <- collectFormulas(list(y ~ t + scaled(x1), x1 ~ t + re(1 | id, prior = gammaPrec(rate = "data"))))
   expect_match(format(latexEquation(f2)), r"(\mathrm{Gamma}\left(1, \hat{s}_{\mathrm{data}}^{2}\right))", fixed = TRUE)
-  f3 <- collectFormulas(list(y ~ t + scaled(x1)), list(x1 ~ t + re(1 | id, prior = halfCauchySd("data"))))
+  f3 <- collectFormulas(list(y ~ t + scaled(x1), x1 ~ t + re(1 | id, prior = halfCauchySd("data"))))
   expect_match(format(latexEquation(f3)), r"(\mathrm{C}^{+}\left(0, 2\,\hat{s}_{\mathrm{data}}\right))", fixed = TRUE)
 })
 
@@ -235,8 +247,7 @@ test_that("priorNote(): the rule before resolution, the lme4 SD after", {
 test_that("jsm(): a fit with data-scaled priors; tooltips show the resolved priors", {
   skip_if_not_installed("INLA")
   d <- fxData()$long
-  m <- suppressWarnings(jsm(list(y ~ t + scaled(x3)),
-                            list(x3 ~ t + re(1 + t || id, prior = pcSd(u = "data"))),
+  m <- suppressWarnings(jsm(list(y ~ t + scaled(x3), x3 ~ t + re(1 + t || id, prior = pcSd(u = "data"))),
                             data = d, family = list(y = betaFamily())))
   skip_if(is.null(inlaFit(m)), "INLA fit failed")
   ref <- lmerX3()

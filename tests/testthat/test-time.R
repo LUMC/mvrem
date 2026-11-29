@@ -6,7 +6,7 @@ timeData <- function() {
   d
 }
 # the model of these tests (age in both formulae, t only in the marker's), unfitted, with
-# further jsm() arguments (time = , naming = , ...)
+# further jsm() arguments (time = , control = , ...)
 timeModel <- function(d = timeData(), ...)
   jsm(list(y ~ age + scaled(x1), x1 ~ t + age + (1 | id)), data = d, family = list(y = betaFamily()),
       fit = FALSE, ...)
@@ -78,9 +78,9 @@ test_that("timeVariable(): a survival model takes the link variable of the outco
 test_that("timeCandidates(): a numeric grouping variable is not a time candidate (B27)", {
   d <- fxData()$long
   d$id <- as.integer(factor(d$id))
-  expect_message(m <- jsm(list(y ~ t + scaled(x1)), list(x1 ~ t + (1 | id)), data = d,
+  expect_message(m <- jsm(list(y ~ t + scaled(x1), x1 ~ t + (1 | id)), data = d,
                           family = list(y = betaFamily()), fit = FALSE), NA)
   expect_equal(m$time$candidates, "t")
-  expect_error(jsm(list(y ~ t + scaled(x1)), list(x1 ~ t + (1 | id)), data = d, time = "id", fit = FALSE),
+  expect_error(jsm(list(y ~ t + scaled(x1), x1 ~ t + (1 | id)), data = d, time = "id", fit = FALSE),
                "must be a numeric variable")
 })

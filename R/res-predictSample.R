@@ -4,9 +4,8 @@
 # Error unless the fit keeps INLA's integration points (`config = TRUE`).
 needConfig <- function(x) {
   if (!hasConfig(x))
-    stop("`method = \"sample\"` needs a fit with `control.compute = list(config = TRUE)`. ",
-         "Fit the model with `jsm(..., inlaOptions = list(control.compute = list(config = TRUE)))` ",
-         "(or `m <- update(m, inlaOptions = list(control.compute = list(config = TRUE)))`), ",
+    stop("`method = \"sample\"` needs a fit that keeps INLA's configurations. ",
+         "Fit the model with `jsm(..., keep = \"samples\")` (or `m <- update(m, keep = \"samples\")`), ",
          "or use `method = \"refit\"`.", call. = FALSE)
   invisible(x)
 }
@@ -202,10 +201,12 @@ etaSampler <- function(object, inlNew, dr, nsamples) {
     for (sc in Filter(function(s) s$out == r, inlNew$scaled)) {
       z <- inlNew$zero[[paste0(sc$long, "_", r)]]
       zst <- inlNew$stacks[[sc$long]][[r]]
-      zrows <- zst[match(st[[sc$index]], zst[[z$index]]), , drop = FALSE]
-      gamma <- hyperRow(known$.inla[known$short == "beta" & known$response == r & known$link == sc$long],
-                        "association")
-      eta <- eta + etaRows(sc$long, zrows) * rep(gamma, each = n)
+      # rows of other levels of a `by` variable (T54) have no index: no contribution
+      used <- !is.na(st[[sc$index]])
+      if (!any(used)) next
+      zrows <- zst[match(st[[sc$index]][used], zst[[z$index]]), , drop = FALSE]
+      gamma <- hyperRow(paste0("Beta for ", sc$index), "association")
+      eta[used, ] <- eta[used, , drop = FALSE] + etaRows(sc$long, zrows) * rep(gamma, each = sum(used))
     }
     eta
   }

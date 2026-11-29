@@ -26,7 +26,7 @@
 #'   device at the size given), invisibly.
 #' @examples
 #' \dontrun{
-#' m <- jsm(list(y ~ 1 + t + scaled(x1)), list(x1 ~ 1 + t + (1 + t | id)),
+#' m <- jsm(list(y ~ 1 + t + scaled(x1), x1 ~ 1 + t + (1 + t | id)),
 #'          data = d, family = list(y = betaFamily()), fit = FALSE)
 #' plotModel(m)
 #' plotModel(m, detail = "inla")
@@ -119,9 +119,10 @@ diagramLinks <- function(outs) {
     data.frame(from = scaledTargets(o), to = o$response,
                prior = vapply(o$scaled, function(s) !is.null(s$prior) || length(s$params) > 0L, NA),
                coef = vapply(o$scaled, function(s) if (is.null(s$coef)) NA_real_ else s$coef, 0),
+               by = vapply(o$scaled, function(s) if (is.null(s$by)) NA_character_ else s$by, ""),
                stringsAsFactors = FALSE))
   bindRows(rows, data.frame(from = character(), to = character(), prior = logical(), coef = numeric(),
-                            stringsAsFactors = FALSE))
+                            by = character(), stringsAsFactors = FALSE))
 }
 
 # The geometry of the diagram on the current device (after plot.new()): the text size `cex`
@@ -134,7 +135,9 @@ diagramGeometry <- function(nodes, detail, cex) {
   lineH <- function(cex) graphics::par("cin")[2L] * cex * st$lineHeight
   colLines <- function(side) sum(vapply(Filter(function(n) n$side == side, nodes),
                                        function(n) length(n$lines) + st$boxLinesFit, 0))
-  nCol <- if (any(vapply(nodes, function(n) n$side == "M", NA))) 3L else 2L   # E38: latent column
+  sides <- vapply(nodes, `[[`, "", "side")
+  alone <- all(sides == "L")                     # a model of one longitudinal formula: one box, centred
+  nCol <- if (alone) 1L else if (any(sides == "M")) 3L else 2L   # E38: latent column
   repeat {
     wIn <- max(unlist(lapply(nodes, function(n) graphics::strwidth(n$lines, "inches", cex)))) + st$boxPadIn
     okW <- nCol * wIn + (nCol - 1L) * st$columnGapIn[[detail]] <= pin[1L]
@@ -147,7 +150,7 @@ diagramGeometry <- function(nodes, detail, cex) {
   wx <- wIn * xu
   xL <- wx / 2; xR <- 1 - wx / 2                 # box centres
   list(cex = cex, lh = lh, yu = yu, wx = wx, xL = xL, xR = xR, x0 = xL + wx / 2, x1 = xR - wx / 2,
-       xc = c(L = xL, M = 0.5, R = xR),
+       xc = c(L = if (alone) 0.5 else xL, M = 0.5, R = xR),
        side = stats::setNames(vapply(nodes, `[[`, "", "side"), vapply(nodes, `[[`, "", "id")),
        pos = c(stackBoxes(nodes, "L", lh, yu), stackBoxes(nodes, "M", lh, yu), stackBoxes(nodes, "R", lh, yu)))
 }
@@ -227,6 +230,8 @@ gammaLabel <- function(link, est) {
   if (!is.null(link$coef) && !is.na(link$coef))
     return(bquote(gamma == .(format(link$coef)) ~ "(fixed)"))
   symbol <- if (link$prior) quote(gamma * "*") else quote(gamma)
+  # scaled(x, by = g) (T54): one gamma per level, the arrow names the variable
+  if (!is.null(link$by) && !is.na(link$by)) return(bquote(.(symbol)[.(link$by)]))
   if (is.null(est)) return(symbol)
   e <- est[est$outcome == link$to & est$longitudinal == link$from, ]
   if (nrow(e) != 1L) return(symbol)

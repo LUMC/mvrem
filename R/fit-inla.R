@@ -1,6 +1,6 @@
 # Assembly and execution of the INLA call, and friendly summaries of its
 # results. Nothing here is exported: users go through jsm() and the accessors
-# of R/mvremModel.R, and never need INLA's interface.
+# of R/fit-mvremModel.R, and never need INLA's interface.
 
 # Arguments INLA::inla() must receive from mvrem (not overridable).
 reservedInlaArguments <- c("formula", "family", "data", "control.family", "Ntrials", "E", "scale")
@@ -34,24 +34,9 @@ stackBlockLabel <- function(r, part = "main") {
   paste0(r, ": zero equations for ", part)
 }
 
-# The name of a latent equation's only stack part (its zero rows; E38).
-latentStackPart <- ".latent"
-
 # Positions of the observation rows of response r among the rows of stackRows() (= INLA's
 # fitted values / linear predictor), given the `.block` column as character.
 observationRows <- function(block, r) which(block == stackBlockLabel(r))
-
-# rbind() of data frames with different columns: the union of the columns in the
-# order of their first appearance (those in `last` moved to the end), NA where a
-# part lacks a column.
-rbindFill <- function(parts, last = NULL) {
-  cols <- unique(unlist(lapply(parts, names)))
-  cols <- c(setdiff(cols, last), intersect(last, cols))
-  do.call(rbind, unname(lapply(parts, function(o) {
-    for (cn in setdiff(cols, names(o))) o[[cn]] <- rep_len(NA, nrow(o))   # rep_len: zero-row parts
-    o[cols]
-  })))
-}
 
 # The arguments of INLA::inla(): formula, one likelihood per response (and zero
 # equation), control.family, the data list (response matrix + all columns of the
@@ -102,13 +87,14 @@ inlaArgumentList <- function(inl, options = list()) {
   checkInlaOptions(options$inlaOptions, options$threads)
   threads <- resolveThreads(options$threads)
   if (!is.null(threads)) args$num.threads <- threads
-  if (length(options$inlaOptions))
-    args <- utils::modifyList(args, options$inlaOptions, keep.null = TRUE)
+  inlaOptions <- keepInlaOptions(options$keep, options$inlaOptions)   # jsm(keep = )
+  if (length(inlaOptions))
+    args <- utils::modifyList(args, inlaOptions, keep.null = TRUE)
   args
 }
 
 # `inlaOptions` must be a named list without the arguments mvrem builds from the model;
-# `threads` see checkThreads(). Checked by jsm(), refit() and
+# `threads` see checkThreads(). Checked by jsm(), update() and
 # predict() up front, and again when the inla() arguments are assembled.
 checkInlaOptions <- function(inlaOptions, threads = NULL) {
   if (is.null(inlaOptions)) inlaOptions <- list()
@@ -139,12 +125,10 @@ runInla <- function(x) {
 # ---------------------------------------------------------------------------
 # Results with readable names
 
-firstLine <- function(cond) sub("\n.*", "", conditionMessage(cond))
-
 needFit <- function(x) {
   if (is.null(x$fit))
     stop("The model is not fitted", if (!is.null(x$inlaError)) paste0(" (INLA failed: ",
-         firstLine(x$inlaError), ")"), ". Use refit() to fit it.", call. = FALSE)
+         firstLine(x$inlaError), ")"), ". Use update(x, fit = TRUE) to fit it.", call. = FALSE)
   invisible(x)
 }
 
@@ -189,11 +173,11 @@ latentHyperRows <- function(inl) {
   effLabel <- function(e) effectLabel(e, inl$naming)
   rows <- list()
   add <- function(.inla, response, parameter, type, short, link = NA, group = NA, effect = NA,
-                  effect2 = NA, block = NA, internal = NA)
+                  effect2 = NA, block = NA, internal = NA, by = NA)
     rows[[length(rows) + 1L]] <<- data.frame(
       .inla = .inla, response = response, parameter = parameter, type = type, short = short,
       link = link, group = group, effect = effect, effect2 = effect2, block = block,
-      internal = internal, stringsAsFactors = FALSE)
+      internal = internal, by = by, stringsAsFactors = FALSE)
   for (r in names(inl$random)) for (i in seq_along(inl$random[[r]])) {
     b <- inl$random[[r]][[i]]
     k <- length(b$effects)
@@ -213,13 +197,16 @@ latentHyperRows <- function(inl) {
           paste0("correlation of ", effectGroupLabel(b$effects[c(i2, j)], b$group, inl$naming)),
           "random", "rho", group = b$group, effect = b$effects[i2], effect2 = b$effects[j], block = i)
   }
-  for (sc in inl$scaled)
-    add(paste0("Beta for ", sc$index), sc$out, paste0("gamma (", linkLabel(sc$long, sc$out), ")"),
-        "association", "beta", link = sc$long)
+  for (sc in inl$scaled) {
+    by <- byLabel(sc$by, sc$level)
+    add(paste0("Beta for ", sc$index), sc$out,
+        paste0("gamma (", linkLabel(sc$long, sc$out), if (!is.na(by)) paste0(", ", by), ")"),
+        "association", "beta", link = sc$long, by = by)
+  }
   bindRows(rows, data.frame(.inla = character(), response = character(), parameter = character(),
                             type = character(), short = character(), link = character(),
                             group = character(), effect = character(), effect2 = character(),
-                            block = integer(), internal = character()))
+                            block = integer(), internal = character(), by = character()))
 }
 
 # The rows of latentHyperRows() of one random-effect block (response r, position i in
@@ -239,7 +226,7 @@ fixedFamilyHyper <- function(x, r, short) {
 # Columns of hyperTable() that hyperparameters() drops: the family's / latent term's short
 # name (`prec`, `phi`, `rho`, `beta`, ...), the linked longitudinal response of an association,
 # the group and effect(s) of a random-effect precision / correlation, INLA's row name.
-hyperInternalColumns <- c("short", "link", "group", "effect", "effect2", ".inla")
+hyperInternalColumns <- c("short", "link", "group", "effect", "effect2", "by", ".inla")
 
 # Hyperparameters in the order of INLA's summary: likelihoods (non-fixed ones),
 # then the latent terms in formula order. Rows are labelled from the model;
@@ -251,7 +238,7 @@ hyperTable <- function(x) {
   n <- if (is.null(sh)) 0L else nrow(sh)
   lab <- data.frame(response = rep(NA_character_, n), parameter = rownames(sh), type = NA_character_,
                     short = NA_character_, link = NA_character_, group = NA_character_,
-                    effect = NA_character_, effect2 = NA_character_,
+                    effect = NA_character_, effect2 = NA_character_, by = NA_character_,
                     .inla = if (n) rownames(sh) else character(), stringsAsFactors = FALSE)
   if (n == 0L) return(cbind(lab, statTable(data.frame(mean = numeric(), sd = numeric()))))
   rows <- rownames(sh)
@@ -286,7 +273,7 @@ hyperTable <- function(x) {
   known <- latentHyperRows(inl)
   j <- which(is.na(lab$type) & rows %in% known$.inla)
   k <- match(rows[j], known$.inla)
-  cols <- c("response", "parameter", "type", "short", "link", "group", "effect", "effect2")
+  cols <- c("response", "parameter", "type", "short", "link", "group", "effect", "effect2", "by")
   lab[j, cols] <- known[k, cols]
   out <- cbind(lab, statTable(sh))
   rownames(out) <- NULL

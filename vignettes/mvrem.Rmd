@@ -90,7 +90,7 @@ m <- jsm(
        x1 ~ 1 + t + re(1 + t | id, prior = wishartPrec(scale = "data"))),
   data   = list(y = dY, x1 = dX),
   family = list(y = betaFamily()),
-  criteria = TRUE                     # DIC, WAIC and CPO for modelFit()
+  keep   = "criteria"                 # DIC, WAIC and CPO for modelFit()
 )
 summary(m)
 ```
@@ -125,7 +125,7 @@ varianceComponents(m)
 modelFit(m)
 ```
 
-and plots of them: `plotFixedEffects()`, `plotAssociations()`, `plotRandomEffects()`,
+and plots of them: `plotEstimates()`, `plotRandomEffects()`,
 `plotVarianceComponents()`, `plotResiduals()`.
 
 ```{r simple-ranef, fig.height = 4}
@@ -222,7 +222,7 @@ dMark <- dMark[dMark$t <= rep(dSurv$time, each = 5), ]               # visits be
 m3 <- jsm(
   list(time | event(status) ~ 1 + scaled(x1),
        x1 ~ 1 + t + (1 + t || id)),
-  dataOut = dSurv, dataLong = dMark,
+  data    = list(time = dSurv, x1 = dMark),
   family  = list(time = weibullSurvFamily())
 )
 estimatesTable(m3)
@@ -233,7 +233,7 @@ $\alpha = 1.5$.
 
 `plot()` draws the survival outcome against its own time: the Kaplan-Meier curve (censored
 times as open circles) and the model's survival curve averaged over the subjects. A fit with
-`inlaOptions = list(control.compute = list(config = TRUE))` adds a 95% band from posterior draws;
+`keep = "samples"` adds a 95% band from posterior draws;
 `survivalCurves()` gives the curves as a data frame.
 
 ```{r survival-plot}
@@ -245,7 +245,9 @@ plot(m3)
 INLA uses all cores of the machine for one fit by default. `jsm(threads = )` changes that:
 a number, `"auto"` (the cores `availableThreads()` finds: it respects container limits,
 SLURM / SGE allocations and `R CMD check`, and on Apple Silicon counts only the performance
-cores) or `"A:B"` (outer : inner INLA threads). `refit()` and `predict()` take it too.
+cores) or `"A:B"` (outer : inner INLA threads). `update()` and `predict()` take it too.
+With several threads INLA's results vary slightly from run to run (its parallel sums are added in
+a different order); `threads = 1` gives results that repeat exactly, at the cost of speed.
 
 ```{r threads}
 availableThreads()
@@ -284,9 +286,9 @@ mvrem and receive the variables `FUN` uses. Every worker holds its own fit in me
 | `randomEffects()`, `varianceComponents()` | subject effects; SDs, correlations, covariance matrices |
 | `fittedValues()`, `residuals()`, `modelFit()` | fitted means, residuals; DIC, WAIC, log score |
 | `predict(m, newdata)` | posterior of the mean at new rows; `plot()` of the result |
-| `plot()`, `plotResiduals()`, `plotRandomEffects()`, `plotVarianceComponents()`, `plotFixedEffects()`, `plotAssociations()` | data and fitted values; diagnostics; posteriors |
+| `plot()`, `plotResiduals()`, `plotRandomEffects()`, `plotVarianceComponents()`, `plotEstimates()` | data and fitted values; diagnostics; posteriors |
 | `plotModel()`, `latexEquation()` | diagram and equations of the model |
-| `update()`, `refit()` | re-run with changed arguments / INLA options |
+| `update()` | re-run with changed arguments; only the INLA run with `fit`, `threads`, `keep`, ... |
 | `inlaFormula()`, `inlaData()`, `inlaArguments()`, `inlaFit()`, `formatInlaFormula()` | what was given to INLA, and its result |
 
 Families: `gaussianFamily()`, `studentTFamily()`, `lognormalFamily()`, `gammaFamily()`,

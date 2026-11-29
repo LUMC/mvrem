@@ -1,4 +1,4 @@
-# Tests of R/parseFormula.R: parseJsmFormula(), collectFormulas() and their
+# Tests of R/spec-parseFormula.R: parseJsmFormula(), collectFormulas() and their
 # helpers (parseLhs, flattenTerms, parseRe, parseScaled, extraParams, buildFormula,
 # collectVariables, resolveFamilies, checkFamilyList, checkAux, variableTable).
 # Blocks are grouped by function, in the order of the source file's pipeline.
@@ -9,7 +9,7 @@
 scaledTargets <- function(p) vapply(p$scaled, `[[`, "", "target")
 
 # collectFormulas() of the one-link model y ~ scaled(x1), x1 ~ t, with family arguments.
-oneLink <- function(...) collectFormulas(list(y ~ scaled(x1)), list(x1 ~ t), ...)
+oneLink <- function(...) collectFormulas(list(y ~ scaled(x1), x1 ~ t), ...)
 
 # The message of the error raised by `expr` (fails if there is none).
 errorMessage <- function(expr) conditionMessage(expect_error(expr))
@@ -204,6 +204,16 @@ test_that("parseJsmFormula(): `||` blocks are uncorrelated and `site:id` groups 
   expect_equal(deparse1(p$lme4Formula), "y ~ t + (0 + t || site:id) + (1 | site)")
 })
 
+test_that("parseJsmFormula(): nested grouping `a/b` is an error giving one block per level (T54)", {
+  expect_error(parseJsmFormula(y ~ t + (1 | site/id), "long"),
+               "Nested grouping `site/id`.*'y'.*`\\(1 \\| site\\) \\+ \\(1 \\| site:id\\)`")
+  expect_error(parseJsmFormula(y ~ t + (1 + t || site/id), "long"),
+               "`\\(1 \\+ t \\|\\| site\\) \\+ \\(1 \\+ t \\|\\| site:id\\)`")
+  # re() keeps its arguments in the rewrite; three levels
+  expect_error(parseJsmFormula(y ~ t + re(1 | a/b/c, prior = pcSd(1)), "long"),
+               "re\\(1 \\| a, prior = pcSd\\(1\\)\\) \\+ re\\(1 \\| a:b, prior = pcSd\\(1\\)\\) \\+ re\\(1 \\| a:b:c, prior = pcSd\\(1\\)\\)")
+})
+
 test_that("parseJsmFormula(): random-effect covariates are covariates even without a fixed term", {
   p <- parseJsmFormula(y ~ 1 + (0 + age | id), "long")
   expect_equal(p$variables$covariate, "age")
@@ -280,7 +290,7 @@ test_that("parseJsmFormula(): extra arguments are evaluated in the formula's env
   expect_equal(p$scaled[[1]]$prior, normalCoef(1, 2))
   expect_equal(p$scaled[[1]]$params, list(k = list(prec = list(initial = 3))))
   # also through collectFormulas()
-  f <- collectFormulas(list(mk()), list(x1 ~ t + (1 | id)))
+  f <- collectFormulas(list(mk(), x1 ~ t + (1 | id)))
   expect_equal(f$out$y$re[[1]]$prior, pcSd(2, 0.05))
 })
 
@@ -318,6 +328,52 @@ test_that("parseJsmFormula(): the first argument of scaled() must be an unnamed 
   expect_error(parseJsmFormula(y ~ scaled(log(x1))), "first argument of scaled\\(\\) must be the name")
   expect_error(parseJsmFormula(y ~ scaled(~x1)), "first argument of scaled\\(\\) must be the name")
   expect_error(parseJsmFormula(y ~ scaled(x = x1)), "first argument of scaled\\(\\) must not be named")
+})
+
+test_that("parseJsmFormula(): scaled(x, at = ) keeps the values unevaluated; it must be a named list (T54)", {
+  p <- parseJsmFormula(y ~ scaled(x1, at = list(t = t - 1, g = "a")) + scaled(x2))
+  expect_identical(p$scaled[[1]]$at, list(t = quote(t - 1), g = "a"))
+  expect_null(p$scaled[[2]]$at)
+  expect_length(p$scaled[[1]]$params, 0L)                      # `at` is not an f() argument
+  expect_identical(scaledLabel(p$scaled[[1]]), "x1 (t = t - 1, g = \"a\")")
+  for (f in list(y ~ scaled(x1, at = c(t = 0)), y ~ scaled(x1, at = list(0)), y ~ scaled(x1, at = list()),
+                 y ~ scaled(x1, at = list(t = 0, t = 1))))
+    expect_error(parseJsmFormula(f), "`at` in scaled\\(x1\\) must be a list of named values")
+})
+
+test_that("parseJsmFormula(): scaled(x, by = g) keeps the variable's name; it must be a name (T54)", {
+  p <- parseJsmFormula(y ~ scaled(x1, by = arm, at = list(t = 0)))
+  expect_identical(p$scaled[[1]]$by, "arm")
+  expect_length(p$scaled[[1]]$params, 0L)
+  expect_false("arm" %in% unlist(p$variables))               # a link variable, added by collectFormulas()
+  expect_identical(scaledLabel(p$scaled[[1]]), "x1 (t = 0, by arm)")
+  expect_error(parseJsmFormula(y ~ scaled(x1, by = "arm")), "`by` in scaled\\(x1\\) must be the name of a categorical")
+  expect_error(parseJsmFormula(y ~ scaled(x1, by = factor(arm))), "must be the name")
+  f <- collectFormulas(list(y ~ scaled(x, by = arm), x ~ t + (1 | id)))
+  expect_setequal(f$out$y$linkVariables, c("id", "t", "arm"))
+  expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x, by = g), x ~ t + (1 | id))),
+               "`by` in scaled\\(x\\) is not available in latent equations yet")
+})
+
+test_that("collectFormulas(): `at` sets covariates of a longitudinal target, in outcome formulae (T54)", {
+  expect_error(collectFormulas(list(y ~ scaled(x, at = list(id = 1)), x ~ t + (1 | id))),
+               "sets `id`, not a covariate of x \\(its covariates: t\\)")
+  expect_error(collectFormulas(list(y ~ scaled(x, at = list(t = 0)), x ~ 1 + (1 | id))),
+               "not a covariate of x \\(it has none\\)")
+  expect_error(collectFormulas(list(y ~ scaled(eta, at = list(t = 0)), latent(eta) ~ t + scaled(x),
+                                    x ~ t + (1 | id))), "'eta' is a latent equation")
+  expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x, at = list(t = 0)),
+                                    x ~ t + (1 | id))), "not available in latent equations yet")
+  # link variables: `t` set by `at` is not needed in the outcome data; variables of its expression are
+  f <- collectFormulas(list(y ~ scaled(x, at = list(t = 0)), x ~ t + (1 | id)))
+  expect_identical(f$out$y$linkVariables, "id")
+  f <- collectFormulas(list(y ~ scaled(x, at = list(t = tFirst)), x ~ t + (1 | id)))
+  expect_setequal(f$out$y$linkVariables, c("id", "tFirst"))
+  tConst <- 2
+  f <- collectFormulas(list(y ~ scaled(x, at = list(t = tConst)), x ~ t + (1 | id)))
+  expect_identical(f$out$y$linkVariables, "id")                  # a constant of the environment
+  f <- collectFormulas(list(y ~ scaled(x, at = list(t = t - 1)), x ~ t + (1 | id)))
+  expect_setequal(f$out$y$linkVariables, c("id", "t"))
 })
 
 test_that("parseJsmFormula(): extra arguments of scaled() must be named, `prior` a normalCoef()", {
@@ -366,7 +422,7 @@ test_that("parseJsmFormula(): a doubly parenthesised bar term is a random effect
   expect_equal(p4$re[[1]]$term, quote(1 | id))
   expect_equal(p4$re[[1]]$prior, pcSd(1))
   # the same block is found in a whole model
-  f <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t + ((1 | id))))
+  f <- collectFormulas(list(y ~ t + scaled(x), x ~ t + ((1 | id))))
   expect_equal(f$variables$role[f$variables$variable == "id"], "group")
 })
 
@@ -409,7 +465,7 @@ test_that("collectVariables(): roles from the formula parts", {
 # ---- collectFormulas(): structure ------------------------------------------
 
 test_that("collectFormulas(): single formulae are accepted; elements are named by the responses", {
-  f <- collectFormulas(y ~ t + scaled(x1), x1 ~ t + (1 | id))
+  f <- collectFormulas(c(y ~ t + scaled(x1), x1 ~ t + (1 | id)))
   expect_named(f, c("out", "long", "variables", "order"))
   expect_identical(f$order, c("y", "x1"))
   expect_named(f$out, "y")
@@ -417,7 +473,7 @@ test_that("collectFormulas(): single formulae are accepted; elements are named b
 })
 
 test_that("collectFormulas(): names of the input lists are ignored", {
-  f <- collectFormulas(list(a = log(y) ~ t + scaled(x1)), list(b = x1 ~ t + (1 | id)))
+  f <- collectFormulas(list(a = log(y) ~ t + scaled(x1), b = x1 ~ t + (1 | id)))
   expect_named(f$out, "y")
   expect_named(f$long, "x1")
   expect_equal(f$out$y$lhs, "log(y)")
@@ -426,17 +482,11 @@ test_that("collectFormulas(): names of the input lists are ignored", {
 test_that("collectFormulas(): parses the reference model specification", {
   myHyper <- list(prec = list(prior = "pc.prec", param = c(1, 0.01)))
   res <- collectFormulas(
-    formOut = list(
-      z ~ 1 + t + (1 + t | id) + scaled(x1),
+    list(z ~ 1 + t + (1 + t | id) + scaled(x1),
       y ~ 1 + t + re(1 + t | id, hyper = myHyper) +
-        scaled(x1, hyper = list(beta = list(initial = 1))) + scaled(x2) + scaled(x3)
-    ),
-    formLong = list(
-      x1 ~ 1 + t + re(0 + t | id, a = 1) + re(1 | id),
+        scaled(x1, hyper = list(beta = list(initial = 1))) + scaled(x2) + scaled(x3), x1 ~ 1 + t + re(0 + t | id, a = 1) + re(1 | id),
       x2 ~ 1 + t + re(1 + t | id),
-      x3 ~ 1 + t + re(1 + t || id)
-    )
-  )
+      x3 ~ 1 + t + re(1 + t || id)))
   expect_named(res$out, c("z", "y"))
   expect_named(res$long, c("x1", "x2", "x3"))
   # lme4 simplification
@@ -464,42 +514,42 @@ test_that("collectFormulas(): parses the reference model specification", {
 })
 
 test_that("collectFormulas(): a response defined more than once (within or across parts) is an error", {
-  expect_error(collectFormulas(list(y ~ scaled(x)), list(x ~ t, log(x) ~ t)), "more than once: x")
-  expect_error(collectFormulas(list(y ~ scaled(x)), list(x ~ t, y ~ t)), "more than once: y")
-  expect_error(collectFormulas(list(k | trials(n) ~ scaled(x), I(k / 2) ~ t), list(x ~ t)),
+  expect_error(collectFormulas(list(y ~ scaled(x), x ~ t, log(x) ~ t)), "more than once: x")
+  expect_error(collectFormulas(list(y ~ scaled(x), x ~ t, y ~ t)), "more than once: y")
+  expect_error(collectFormulas(list(k | trials(n) ~ scaled(x), I(k / 2) ~ t, x ~ t)),
                "more than once: k")
-  expect_error(collectFormulas(list(y ~ scaled(x), y ~ t, y ~ 1), list(x ~ t)), "more than once: y$")
+  expect_error(collectFormulas(list(y ~ scaled(x), y ~ t, y ~ 1, x ~ t)), "more than once: y$")
 })
 
 # ---- collectFormulas(): associations ---------------------------------------
 
 test_that("collectFormulas(): a scaled() target must be a longitudinal response", {
-  expect_error(collectFormulas(y ~ scaled(x1) + scaled(q) + scaled(r), x1 ~ t),
+  expect_error(collectFormulas(c(y ~ scaled(x1) + scaled(q) + scaled(r), x1 ~ t)),
                "for 'y' refers to unknown longitudinal response\\(s\\): q, r")
   # an outcome response is not a valid target
-  expect_error(collectFormulas(list(y ~ scaled(x1), z ~ scaled(y)), x1 ~ t),
-               "unknown longitudinal response\\(s\\): y")
+  expect_error(collectFormulas(c(list(y ~ scaled(x1), z ~ scaled(y)), x1 ~ t)),
+               "targets `y ~ scaled\\(x1\\)`, which is an outcome")
 })
 
 test_that("collectFormulas(): at most one scaled() per target in a formula; the same target from two outcomes is fine", {
-  expect_error(collectFormulas(y ~ scaled(x1) + t + scaled(x1, prior = normalCoef()), x1 ~ t),
+  expect_error(collectFormulas(c(y ~ scaled(x1) + t + scaled(x1, prior = normalCoef()), x1 ~ t)),
                "given more than once for: x1")
-  expect_error(collectFormulas(y ~ scaled(x1) + scaled(x1), x1 ~ t), "more than once for: x1")
-  expect_no_error(collectFormulas(list(y ~ scaled(x1), z ~ scaled(x1)), x1 ~ t))
+  expect_error(collectFormulas(c(y ~ scaled(x1) + scaled(x1), x1 ~ t)), "more than once for: x1")
+  expect_no_error(collectFormulas(c(list(y ~ scaled(x1), z ~ scaled(x1)), x1 ~ t)))
 })
 
 test_that("collectFormulas(): at least one scaled() term is required in the model", {
-  expect_error(collectFormulas(y ~ t, x1 ~ t), "No scaled\\(\\) term")
-  expect_error(collectFormulas(list(y ~ t, z ~ 1), list(x1 ~ t)), "No scaled\\(\\) term")
+  expect_error(collectFormulas(c(outcome(y) ~ t, x1 ~ t)), "`x1 ~ t` has no scaled\\(\\) term")
+  expect_error(collectFormulas(list(outcome(y) ~ t, outcome(z) ~ 1)), "No scaled\\(\\) term")
 })
 
 test_that("collectFormulas(): every longitudinal response must be linked; all unlinked ones are listed", {
-  expect_error(collectFormulas(y ~ scaled(x1), list(x1 ~ t, x2 ~ t, x3 ~ t)),
-               "not named in any scaled\\(\\) term: x2, x3")
+  expect_error(collectFormulas(c(y ~ scaled(x1), list(x1 ~ t, x2 ~ t, x3 ~ t))),
+               "`x2 ~ t`, `x3 ~ t` have no scaled\\(\\) term and are not the target of one")
 })
 
 test_that("collectFormulas(): an outcome without scaled() is allowed when another has one", {
-  f <- collectFormulas(list(y ~ t + (1 | id), z ~ t + scaled(x1)), x1 ~ age + (1 | id))
+  f <- collectFormulas(c(list(outcome(y) ~ t + (1 | id), z ~ t + scaled(x1)), x1 ~ age + (1 | id)))
   expect_identical(f$out$y$scaled, list())
   expect_identical(f$out$y$linkVariables, character())
   expect_equal(f$out$z$linkVariables, c("id", "age"))
@@ -508,8 +558,7 @@ test_that("collectFormulas(): an outcome without scaled() is allowed when anothe
 test_that("collectFormulas(): outcomes are linked only to the targets of their scaled() terms, in order", {
   f <- collectFormulas(list(y ~ 1 + scaled(x2) + scaled(x1),
                             z ~ t + scaled(x2, hyper = list(beta = list(initial = 1))),
-                            w ~ t + scaled(x3), v ~ t),
-                       list(x1 ~ t + (1 | id), x2 ~ age, x3 ~ g))
+                            w ~ t + scaled(x3), outcome(v) ~ t, x1 ~ t + (1 | id), x2 ~ age, x3 ~ g))
   expect_equal(scaledTargets(f$out$y), c("x2", "x1"))
   expect_equal(scaledTargets(f$out$z), "x2")
   expect_equal(scaledTargets(f$out$w), "x3")
@@ -524,8 +573,7 @@ test_that("collectFormulas(): outcomes are linked only to the targets of their s
 })
 
 test_that("collectFormulas(): linkVariables = groups then covariates per target, no duplicates", {
-  f <- collectFormulas(list(y ~ scaled(x2) + scaled(x1), z ~ age + (1 | id) + scaled(x2)),
-                       list(x1 ~ t + (1 | id), x2 ~ age + (1 | site:id)))
+  f <- collectFormulas(list(y ~ scaled(x2) + scaled(x1), z ~ age + (1 | id) + scaled(x2), x1 ~ t + (1 | id), x2 ~ age + (1 | site:id)))
   # targets in the order written (x2 then x1)
   expect_equal(f$out$y$linkVariables, c("site", "id", "age", "t"))
   # variables already in the outcome formula are dropped
@@ -533,38 +581,37 @@ test_that("collectFormulas(): linkVariables = groups then covariates per target,
 })
 
 test_that("collectFormulas(): outcome inputs count as present; long inputs and responses are not link variables", {
-  f <- collectFormulas(list(k | trials(t) ~ 1 + scaled(x)), list(x | exposure(pt) ~ t + (1 | id)),
+  f <- collectFormulas(list(k | trials(t) ~ 1 + scaled(x), x | exposure(pt) ~ t + (1 | id)),
                        family = list(k = "binomial", x = "poisson"))
   expect_equal(f$out$k$linkVariables, "id")
 })
 
 test_that("collectFormulas(): the outcome data must contain the link variables", {
   d <- fxSmallData()
-  f <- collectFormulas(list(y ~ 1 + scaled(x)), list(x ~ t + (1 | id)))
-  expect_error(prepareData(f, dataOut = d[names(d) != "t"], dataLong = d), "not found in `dataOut`: t")
+  f <- collectFormulas(list(y ~ 1 + scaled(x), x ~ t + (1 | id)))
+  expect_error(prepareData(f, list(y = d[names(d) != "t"], x = d)), "for 'y' not found in `data`: t")
   expect_no_error(prepareData(f, d))
 })
 
 test_that("collectFormulas(): a covariate used only inside I() must be in the data", {
   d <- fxSmallData()
-  f <- collectFormulas(list(y ~ 1 + scaled(x)), list(x ~ I(t^2) + re(1 | id)))
-  expect_error(prepareData(f, dataOut = d, dataLong = d[names(d) != "t"]), "not found in `dataLong`: t")
+  f <- collectFormulas(list(y ~ 1 + scaled(x), x ~ I(t^2) + re(1 | id)))
+  expect_error(prepareData(f, list(y = d, x = d[names(d) != "t"])), "for 'x' not found in `data`: t")
 })
 
 test_that("collectFormulas(): (1 || id) with a single intercept prepares data", {
-  f <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t + (1 || id)))
+  f <- collectFormulas(list(y ~ t + scaled(x), x ~ t + (1 || id)))
   expect_false(f$long$x$re[[1]]$correlated)
   expect_equal(f$long$x$re[[1]]$term, quote(1 || id))
   # lme4's double-bar expansion cannot parse an intercept-only `||`: it is passed as `|`
   expect_equal(deparse1(f$long$x$lme4Formula), "x ~ t + (1 | id)")
   d <- prepareData(f, fxSmallData())
-  expect_identical(d$long$x, prepareData(collectFormulas(list(y ~ t + scaled(x)),
-                                                         list(x ~ t + (1 | id))), fxSmallData())$long$x)
+  expect_identical(d$long$x, prepareData(collectFormulas(list(y ~ t + scaled(x), x ~ t + (1 | id))), fxSmallData())$long$x)
   # also via re(), with a composite group, and a block with slopes keeps `||`
-  f2 <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t + re(1 || id, prior = pcSd(1)) + (1 || site:id)))
+  f2 <- collectFormulas(list(y ~ t + scaled(x), x ~ t + re(1 || id, prior = pcSd(1)) + (1 || site:id)))
   expect_equal(deparse1(f2$long$x$lme4Formula), "x ~ t + (1 | id) + (1 | site:id)")
   expect_no_error(prepareData(f2, fxSmallData()))
-  f3 <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t + (1 + t || id)))
+  f3 <- collectFormulas(list(y ~ t + scaled(x), x ~ t + (1 + t || id)))
   expect_equal(deparse1(f3$long$x$lme4Formula), "x ~ t + (1 + t || id)")
   expect_equal(deparse1(parseJsmFormula(y ~ (0 + t || id))$lme4Formula), "y ~ (0 + t || id)")
 })
@@ -572,8 +619,7 @@ test_that("collectFormulas(): (1 || id) with a single intercept prepares data", 
 # ---- collectFormulas(): variables table ------------------------------------
 
 test_that("collectFormulas(): variables table contents", {
-  f <- collectFormulas(list(k | trials(n) ~ grp + scaled(x1)),
-                       list(x1 ~ t + (1 + t | site:id)),
+  f <- collectFormulas(list(k | trials(n) ~ grp + scaled(x1), x1 ~ t + (1 + t | site:id)),
                        family = list(k = binomialFamily()))
   v <- f$variables
   expect_named(v, c("variable", "role", "part", "formula"))
@@ -588,7 +634,7 @@ test_that("collectFormulas(): variables table contents", {
 })
 
 test_that("collectFormulas(): a long exposure() variable has role aux", {
-  f <- collectFormulas(y ~ t + scaled(x), x | exposure(e) ~ t, familyLong = c(x = "nbinomial"))
+  f <- collectFormulas(c(y ~ t + scaled(x), x | exposure(e) ~ t), family = c(x = "nbinomial"))
   expect_equal(f$variables$role[f$variables$variable == "e"], "aux")
 })
 
@@ -596,7 +642,7 @@ test_that("variableTable(): empty input and a variable repeated across formulae"
   e <- variableTable(list())
   expect_equal(nrow(e), 0)
   expect_named(e, c("variable", "role", "part", "formula"))
-  f <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t + (1 + t | id)))
+  f <- collectFormulas(list(y ~ t + scaled(x), x ~ t + (1 + t | id)))
   v <- f$variables
   # t appears once per formula
   expect_equal(v[v$variable == "t", "formula"], c("y", "x"))
@@ -606,7 +652,7 @@ test_that("variableTable(): empty input and a variable repeated across formulae"
 # ---- collectFormulas(): families -------------------------------------------
 
 test_that("collectFormulas(): `family` serves both parts, unlisted responses are gaussian", {
-  f <- collectFormulas(list(y ~ scaled(x1), z ~ 1), list(x1 ~ t),
+  f <- collectFormulas(list(y ~ scaled(x1), outcome(z) ~ 1, x1 ~ t),
                        family = list(y = betaFamily(), x1 = poissonFamily()))
   expect_equal(f$out$y$family, betaFamily())
   expect_equal(f$long$x1$family, poissonFamily())
@@ -614,20 +660,9 @@ test_that("collectFormulas(): `family` serves both parts, unlisted responses are
   expect_s3_class(f$out$z$family, "mvremFamily")
 })
 
-test_that("collectFormulas(): familyOut / familyLong override `family` entry by entry", {
-  f <- collectFormulas(list(y ~ scaled(x1), z ~ 1), list(x1 ~ t),
-                       family = list(y = betaFamily(), x1 = "poisson", z = "gamma"),
-                       familyOut = list(y = betaFamily(link = "probit")),
-                       familyLong = c(x1 = "nbinomial"))
-  expect_equal(f$out$y$family$link, "probit")
-  expect_equal(f$out$z$family, gammaFamily())           # from `family`, not overridden
-  expect_equal(f$long$x1$family, negBinomialFamily())
-})
-
 test_that("collectFormulas(): INLA names and family objects may be mixed; a name gives the constructor's defaults", {
-  f <- collectFormulas(list(y ~ scaled(x1), z ~ 1), list(x1 ~ t),
-                       family = c(y = "beta", x1 = "poisson"),
-                       familyOut = list(z = betaFamily(link = "probit")))
+  f <- collectFormulas(list(y ~ scaled(x1), outcome(z) ~ 1, x1 ~ t),
+                       family = list(y = "beta", x1 = "poisson", z = betaFamily(link = "probit")))
   expect_equal(f$out$y$family, betaFamily())
   expect_equal(f$long$x1$family, poissonFamily())
   expect_equal(f$out$z$family$link, "probit")
@@ -637,83 +672,81 @@ test_that("collectFormulas(): INLA names and family objects may be mixed; a name
 })
 
 test_that("collectFormulas(): empty / NULL family arguments give gaussian everywhere", {
-  f <- oneLink(family = list(), familyOut = NULL, familyLong = list())
-  expect_equal(f$out$y$family, gaussianFamily())
-  expect_equal(f$long$x1$family, gaussianFamily())
+  for (fam in list(list(), NULL)) {
+    f <- oneLink(family = fam)
+    expect_equal(f$out$y$family, gaussianFamily())
+    expect_equal(f$long$x1$family, gaussianFamily())
+  }
 })
 
 test_that("collectFormulas(): family lists must hold family objects or single names", {
   expect_error(oneLink(family = c(y = NA_character_)), "`family` must be a named list of family objects")
   expect_error(oneLink(family = list(y = c("beta", "gamma"))), "`family` must be a named list of family objects")
   expect_error(oneLink(family = list(y = NA_character_)), "`family` must be a named list")
-  expect_error(oneLink(familyOut = list(y = 1)), "`familyOut` must be a named list of family objects")
+  expect_error(oneLink(family = list(y = 1)), "`family` must be a named list of family objects")
   expect_error(oneLink(family = gaussianFamily()), "`family` must be a named list of families")
 })
 
-test_that("collectFormulas(): family list names must be unique, non-empty responses of the part", {
+test_that("collectFormulas(): family list names must be unique, non-empty responses", {
   expect_error(oneLink(family = list(betaFamily())), "`family` must have unique, non-empty names")
   expect_error(oneLink(family = list(y = betaFamily(), betaFamily())), "non-empty names")
-  expect_error(oneLink(familyOut = c(y = "beta", y = "gamma")), "unique, non-empty names")
+  expect_error(oneLink(family = c(y = "beta", y = "gamma")), "unique, non-empty names")
   expect_error(oneLink(family = list(q = "beta")), "`family` names do not match any response: q")
-  expect_error(oneLink(familyLong = list(y = "beta")), "`familyLong` names do not match.*: y \\(y belongs to the other part\\)")
-  expect_error(oneLink(familyOut = list(x1 = "beta", q = "beta")),
-               "`familyOut` names do not match any response of this part: x1, q \\(x1 belongs to the other part\\)")
-  expect_error(oneLink(familyOut = list(q = "beta")), "of this part: q$")
+  expect_error(oneLink(family = list(x1 = "beta", q = "beta", r = "beta")), "do not match any response: q, r$")
 })
 
 test_that("collectFormulas(): INLA likelihood names are validated when INLA is installed", {
   skip_if_not_installed("INLA")
-  expect_error(oneLink(familyOut = c(y = "betta")), "Unknown INLA likelihood")
-  expect_error(oneLink(familyOut = c(y = "coxph")), "use weibullSurvFamily")
-  expect_equal(oneLink(familyOut = c(y = "logistic"))$out$y$family$kind, "inla")
+  expect_error(oneLink(family = c(y = "betta")), "Unknown INLA likelihood")
+  expect_error(oneLink(family = c(y = "coxph")), "use weibullSurvFamily")
+  expect_equal(oneLink(family = c(y = "logistic"))$out$y$family$kind, "inla")
 })
 # Not tested: the no-INLA path (a warning "not validated" instead of the checks above).
 # checkInlaFamily() calls requireNamespace("INLA") directly and the package has no
 # `requireNamespace` binding of its own, so local_mocked_bindings() cannot reach it.
 
-test_that("resolveFamilies(): defaults, shared entries and overrides", {
-  r <- resolveFamilies(NULL, c("a", "b"), "familyOut", "x")
+test_that("resolveFamilies(): defaults and the entries of `family`", {
+  r <- resolveFamilies(NULL, c("a", "b"))
   expect_named(r, c("a", "b"))
   expect_true(all(vapply(r, inherits, NA, "mvremFamily")))
-  r2 <- resolveFamilies(list(b = "beta"), c("a", "b"), "familyOut", "x",
-                        shared = list(a = "gamma", b = "poisson", x = "poisson"))
+  r2 <- resolveFamilies(list(a = "gamma", b = betaFamily()), c("a", "b"))
   expect_equal(r2$a, gammaFamily())
   expect_equal(r2$b, betaFamily())
-  expect_null(r2$x)                     # entries of the other part are not used here
-  expect_identical(resolveFamilies(NULL, character(), "familyOut", "x"), stats::setNames(list(), character()))
+  expect_identical(resolveFamilies(NULL, character()), stats::setNames(list(), character()))
+  expect_error(resolveFamilies(list(a = latentSpec()), "a"), "only for latent equations")
 })
 
 test_that("checkFamilyList(): accepted forms and rejected ones", {
   expect_null(checkFamilyList(NULL, "family"))
   expect_equal(checkFamilyList(c(y = "beta"), "family"), list(y = "beta"))
   expect_equal(checkFamilyList(list(), "family"), list())
-  expect_error(checkFamilyList(c("beta"), "familyOut"), "`familyOut` must have unique")
-  expect_error(checkFamilyList(list(y = 1L), "familyOut"), "`familyOut` must be a named list")
+  expect_error(checkFamilyList(c("beta"), "family"), "`family` must have unique")
+  expect_error(checkFamilyList(list(y = 1L), "family"), "`family` must be a named list")
 })
 
 # ---- checkAux() ------------------------------------------------------------
 
 test_that("checkAux(): a left-hand side input must be used by the response's family", {
-  expect_error(collectFormulas(y | exposure(E) ~ scaled(x), x ~ t),
+  expect_error(collectFormulas(c(y | exposure(E) ~ scaled(x), x ~ t)),
                "exposure\\(\\) on the left-hand side of the formula for 'y' is not used by family 'gaussian'")
-  expect_error(collectFormulas(y | exposure(E) ~ scaled(x), x ~ t, family = list(y = "binomial")),
+  expect_error(collectFormulas(c(y | exposure(E) ~ scaled(x), x ~ t), family = list(y = "binomial")),
                "not used by family 'binomial' \\(it takes trials\\(\\)\\)")
-  expect_error(collectFormulas(y | trials(n) ~ scaled(x), x ~ t, family = list(y = poissonFamily())),
+  expect_error(collectFormulas(c(y | trials(n) ~ scaled(x), x ~ t), family = list(y = poissonFamily())),
                "trials\\(\\) on the left-hand side.*'poisson' \\(it takes exposure\\(\\)\\)")
-  expect_error(collectFormulas(y ~ scaled(x), x | trials(n) ~ t),
+  expect_error(collectFormulas(c(y ~ scaled(x), x | trials(n) ~ t)),
                "formula for 'x' is not used by family 'gaussian'")
-  expect_error(collectFormulas(list(y | event(status) ~ 1 + scaled(x1)), list(x1 ~ t + (1 | id)),
+  expect_error(collectFormulas(list(y | event(status) ~ 1 + scaled(x1), x1 ~ t + (1 | id)),
                                family = list(y = betaFamily())),
                "event\\(\\) on the left-hand side.*not used by family 'beta'")
-  expect_no_error(collectFormulas(y | trials(n) ~ scaled(x), x | exposure(E) ~ t,
+  expect_no_error(collectFormulas(c(y | trials(n) ~ scaled(x), x | exposure(E) ~ t),
                                   family = list(y = binomialFamily(), x = poissonFamily())))
 })
 
 test_that("checkAux(): a survival family requires event() on the left-hand side", {
-  expect_error(collectFormulas(list(time ~ 1 + sex + scaled(x1)), list(x1 ~ t + (1 | id)),
+  expect_error(collectFormulas(list(time ~ 1 + sex + scaled(x1), x1 ~ t + (1 | id)),
                                family = list(time = exponentialSurvFamily())),
                "needs the event indicator.*time \\| event\\(status\\)")
-  expect_error(collectFormulas(list(time ~ 1 + scaled(x1)), list(x1 ~ t + (1 | id)),
+  expect_error(collectFormulas(list(time ~ 1 + scaled(x1), x1 ~ t + (1 | id)),
                                family = c(time = "weibullsurv")),
                "needs the event indicator")
 })
@@ -743,26 +776,26 @@ test_that("checkAux(): the list of accepted inputs is written once", {
 # ---- collectFormulas(): survival responses ---------------------------------
 
 test_that("collectFormulas(): a survival outcome by family object or INLA name", {
-  f <- collectFormulas(list(time | event(status) ~ 1 + sex + scaled(x1)), list(x1 ~ t + (1 | id)),
+  f <- collectFormulas(list(time | event(status) ~ 1 + sex + scaled(x1), x1 ~ t + (1 | id)),
                        family = list(time = weibullSurvFamily()))
   expect_equal(f$out$time$family$family, "weibullsurv")
   expect_equal(f$variables$role[f$variables$variable == "status"], "aux")
   # the INLA name is the constructor with defaults
-  f2 <- collectFormulas(list(time | event(status) ~ 1 + scaled(x1)), list(x1 ~ t + (1 | id)),
+  f2 <- collectFormulas(list(time | event(status) ~ 1 + scaled(x1), x1 ~ t + (1 | id)),
                         family = c(time = "weibullsurv"))
   expect_equal(f2$out$time$family, weibullSurvFamily())
   expect_equal(f2$out$time$family$aux, "event")
 })
 
 test_that("collectFormulas(): survival families are rejected for longitudinal responses", {
-  expect_error(collectFormulas(list(x1 ~ 1 + scaled(T)), list(T | event(s) ~ 1 + t + (1 | id)),
+  expect_error(collectFormulas(list(x1 ~ 1 + scaled(T), T | event(s) ~ 1 + t + (1 | id)),
                                family = list(T = weibullSurvFamily())),
                "longitudinal response\\(s\\) 'T'.*only for outcomes")
 })
 
 test_that("collectFormulas(): without INLA a family name is accepted with a warning", {
   local_mocked_bindings(hasInla = function() FALSE)
-  expect_warning(f <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t), family = c(y = "whatever")),
+  expect_warning(f <- collectFormulas(list(y ~ t + scaled(x), x ~ t), family = c(y = "whatever")),
                  "INLA is not installed.*'whatever'.*not validated")
   expect_equal(f$out$y$family$family, "whatever")
   expect_null(inlaFamilies())

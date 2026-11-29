@@ -1,7 +1,7 @@
 #' Interactive HTML plots
 #'
 #' The plotting functions ([plot.mvremModel()], [plotResiduals()], [plot.mvremPredictions()],
-#' [plotRandomEffects()], [plotVarianceComponents()], [plotFixedEffects()], [plotAssociations()]) return
+#' [plotRandomEffects()], [plotVarianceComponents()], [plotEstimates()]) return
 #' an interactive HTML widget with `interactive = TRUE`. The widget is
 #' self-contained (own JavaScript, no external libraries or network access), so it works
 #' in the RStudio viewer, in R Markdown / Quarto HTML output (also with embedded

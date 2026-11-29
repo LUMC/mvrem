@@ -29,7 +29,7 @@
 #'   density of each parameter as a two-column matrix `x`, `y`) and `scale`.
 #' @examples
 #' \dontrun{
-#' m <- jsm(list(y ~ t + scaled(x1)), list(x1 ~ t + (1 + t | id)), data = d)
+#' m <- jsm(list(y ~ t + scaled(x1), x1 ~ t + (1 + t | id)), data = d)
 #' randomEffects(m)
 #' vc <- varianceComponents(m)
 #' vc$cor

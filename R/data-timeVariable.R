@@ -58,3 +58,25 @@ timeVariable.mvremModel <- function(x, ...) {
     tv <- suppressMessages(resolveTimeVariable(x$forms, x$data))
   structure(tv$variable, source = tv$source)
 }
+
+# `time` must name one variable of the model's data that is numeric wherever it occurs.
+checkTimeColumn <- function(prep, time, arg = "`time`")
+  checkColumnName(time, arg, prep, numeric = TRUE)
+
+# The candidate time variables, best first: the numeric covariates (incl. link
+# variables) of the equations, ordered by the number of equations using them (ties:
+# first appearance in the order of `eqs`).
+timeCandidates <- function(eqs, prep) {
+  # link variables include the GROUPS of the linked long formulae: not time candidates (B27)
+  covariates <- unique(unlist(lapply(eqs, function(p) p$variables$covariate), use.names = FALSE))
+  cand <- lapply(eqs, function(p) {
+    df <- prep[[p$response]]
+    v <- intersect(unique(c(p$variables$covariate, p$linkVariables)), covariates)
+    v[vapply(v, function(z) z %in% names(df) && is.numeric(df[[z]]), NA)]
+  })
+  all <- unlist(cand, use.names = FALSE)
+  if (!length(all)) return(character())
+  first <- unique(all)
+  cnt <- as.vector(table(all)[first])
+  first[order(-cnt, seq_along(first))]
+}

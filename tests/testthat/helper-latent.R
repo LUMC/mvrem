@@ -7,7 +7,7 @@
 #                     y = -0.5 + 0.7 eta + e (sd 0.3); attribute `truth`
 #   ltForms(coef)     the formulae: z links with scaled(eta, coef = 1) (scale fixed) when
 #                     `coef`, else freely
-#   ltModel(fit)      jsm() of ltForms(TRUE) on ltData(), criteria = TRUE (fitted once per run)
+#   ltModel(fit)      jsm() of ltForms(TRUE) on ltData(), keep = "criteria" (fitted once per run)
 
 .lt <- new.env(parent = emptyenv())
 
@@ -44,7 +44,7 @@ ltModel <- function(fit = TRUE) {
   if (!fit) return(jsm(ltForms(), data = ltData(), fit = FALSE))
   skip_if_not_installed("INLA")
   if (is.null(.lt$model))
-    .lt$model <- suppressMessages(jsm(ltForms(), data = ltData(), criteria = TRUE, threads = 1))
+    .lt$model <- suppressMessages(jsm(ltForms(), data = ltData(), keep = "criteria", threads = 1))
   skip_if(is.null(inlaFit(.lt$model)), "INLA fit of the latent fixture failed")
   .lt$model
 }

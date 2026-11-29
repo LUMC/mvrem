@@ -19,7 +19,7 @@ fxCounts <- function() {
 
 # Mock INLA out for the rest of the calling test: runInla() records the model it would have
 # run (its options and the inla() arguments) and returns the model's current fit, so that
-# refit() / predict() go through their whole path without an INLA run. The returned
+# update() / predict() go through their whole path without an INLA run. The returned
 # environment holds `options`, `args` and `model` of the last (mocked) run.
 mockInlaRun <- function(env = parent.frame()) {
   cap <- new.env()

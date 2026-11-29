@@ -2,7 +2,7 @@
 # `.fx` of helper-fixtures.R like the other fitted fixtures (read-only for the tests).
 #
 #   fxModelConfig(name)          the fixture `name` fitted with control.compute$config = TRUE
-#                                (and criteria = TRUE, as fxModel())
+#                                (and keep = "criteria", as fxModel())
 #   fxPredictRefit(name, type)   predict(method = "refit") of fxModelConfig(name) on newdata
 #   fxPredictSample(name, type)  predict(method = "sample", nsamples = fxNsamples, seed = 1)
 #   fxPredictNewdata(name)       newdata of the comparisons: fxNewdata for "multi" (new subjects
@@ -20,8 +20,7 @@ fxModelConfig <- function(name = "multi") {
   testthat::skip_if_not_installed("Matrix")
   if (is.null(.fx[[key]])) {
     s <- fxSpec(name)
-    m <- suppressWarnings(suppressMessages(do.call(jsm, c(s, list(
-      criteria = TRUE, inlaOptions = list(control.compute = list(config = TRUE)))))))
+    m <- suppressWarnings(suppressMessages(do.call(jsm, c(fxArgs(s), list(keep = c("criteria", "samples"))))))
     .fx[[key]] <- if (is.null(inlaFit(m))) "failed" else m
   }
   if (identical(.fx[[key]], "failed")) testthat::skip(paste("INLA fit of fixture", name, "with config failed"))

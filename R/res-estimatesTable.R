@@ -38,41 +38,64 @@ estimatesTable <- function(x, ...) UseMethod("estimatesTable")
 #' @rdname estimatesTable
 #' @export
 estimatesTable.mvremModel <- function(x, response = NULL, ...) {
+  tab <- estimateRows(x, response)
+  tab$.marginal <- NULL
+  structure(tab, class = c("mvremEstimates", "data.frame"))
+}
+
+# The order of the parameter types in estimatesTable() (within a response).
+estimateTypes <- c("fixed", "association", "sd", "correlation", "residual", "family", "other")
+
+# The rows of estimatesTable() as a plain data frame, with `.marginal`: a list column, per row the
+# posterior density of the parameter (two-column matrix; on the scale of the row: SDs for `sd` /
+# `residual`), read only with `marginals = TRUE` (else NULL entries).
+estimateRows <- function(x, response = NULL, marginals = FALSE) {
   needFit(x)
   resp <- selectResponses(x, response)
   stats <- c("mean", "sd", "q0.025", "q0.5", "q0.975")
-  rows <- function(r, type, parameter, df) {
+  f <- x$fit
+  rows <- function(r, type, parameter, df, marg = NULL) {
     df <- as.data.frame(df)
-    cbind(data.frame(response = as.character(r), type = rep(type, nrow(df)),
-                     parameter = rep_len(as.character(parameter), nrow(df)), stringsAsFactors = FALSE),
-          df[stats])
+    out <- cbind(data.frame(response = as.character(r), type = rep(type, nrow(df)),
+                            parameter = rep_len(as.character(parameter), nrow(df)), stringsAsFactors = FALSE),
+                 df[stats])
+    out$.marginal <- if (marginals && length(marg)) unname(marg) else vector("list", nrow(df))
+    out
   }
+  hyperMarg <- function(nm) f$marginals.hyperpar[nm]
   effLabel <- function(e) modelEffectLabel(x, e)
   out <- list()
   fe <- fixedEffects(x)
-  out$fixed <- rows(fe$response, "fixed", effLabel(fe$term), fe)
+  # the INLA name of each fixed-effect row: the rows of a response follow its design columns
+  feInla <- unlist(lapply(unique(fe$response), function(r) names(x$inla$fixed[[r]]$columns)))
+  out$fixed <- rows(fe$response, "fixed", effLabel(fe$term), fe, f$marginals.fixed[feInla])
   a <- associations(x)
-  out$assoc <- rows(a$outcome, "association", paste0("gamma (", linkLabel(a$longitudinal, a$outcome), ")"), a)
-  vc <- varianceComponentsOrNull(x, "the estimates table")$table
+  aBy <- if (is.null(a$by)) "" else ifelse(is.na(a$by), "", paste0(", ", a$by))
+  out$assoc <- rows(a$outcome, "association", paste0("gamma (", linkLabel(a$longitudinal, a$outcome), aBy, ")"), a,
+                    hyperMarg(associationRows(x)$.inla))
+  vcs <- varianceComponentsOrNull(x, "the estimates table")
+  vc <- vcs$table
   if (!is.null(vc) && nrow(vc)) {
-    sdr <- vc[vc$parameter == "sd" & vc$block != "residual", ]
-    out$sd <- rows(sdr$response, "sd", paste0("SD ", effLabel(sdr$effect), " | ", sdr$group), sdr)
-    cr <- vc[vc$parameter == "correlation", ]
-    out$cor <- rows(cr$response, "correlation",
-                    paste0("corr ", effLabel(cr$effect), ", ", effLabel(cr$effect2), " | ", cr$group), cr)
-    res <- vc[vc$block == "residual", ]
-    out$res <- rows(res$response, "residual", "residual SD", res)
+    k <- vc$parameter == "sd" & vc$block != "residual"
+    out$sd <- rows(vc$response[k], "sd", paste0("SD ", effLabel(vc$effect[k]), " | ", vc$group[k]), vc[k, ],
+                   vcs$marginals[k])
+    k <- vc$parameter == "correlation"
+    out$cor <- rows(vc$response[k], "correlation",
+                    paste0("corr ", effLabel(vc$effect[k]), ", ", effLabel(vc$effect2[k]), " | ", vc$group[k]),
+                    vc[k, ], vcs$marginals[k])
+    k <- vc$block == "residual"
+    out$res <- rows(vc$response[k], "residual", "residual SD", vc[k, ], vcs$marginals[k])
   }
   h <- hyperTable(x)
   fam <- h[h$type %in% "family" & !h$short %in% "prec", ]
-  out$fam <- rows(fam$response, "family", fam$parameter, fam)
+  out$fam <- rows(fam$response, "family", fam$parameter, fam, hyperMarg(fam$.inla))
   oth <- h[is.na(h$type), ]
-  out$oth <- rows(rep("", nrow(oth)), "other", oth$parameter, oth)
+  out$oth <- rows(rep("", nrow(oth)), "other", oth$parameter, oth, hyperMarg(oth$.inla))
   tab <- do.call(rbind, unname(out))
   tab <- tab[tab$response %in% c(resp, ""), , drop = FALSE]
-  tab <- orderByResponse(x, tab, then = match(tab$type, c("fixed", "association", "sd", "correlation",
-                                                           "residual", "family", "other")))
-  structure(tab, class = c("mvremEstimates", "data.frame"))
+  tab <- orderByResponse(x, tab, then = match(tab$type, estimateTypes))
+  rownames(tab) <- NULL
+  tab
 }
 
 #' @rdname estimatesTable

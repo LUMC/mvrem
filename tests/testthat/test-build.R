@@ -6,8 +6,7 @@
 # Two outcomes (one with a transformed response) and two longitudinal responses.
 pairForms <- function() {
   collectFormulas(
-    formOut = list(y ~ t + (1 | id) + scaled(cnt), log(pt) ~ t + re(1 | id) + scaled(x)),
-    formLong = list(x ~ t + re(1 + t | id), cnt ~ I(t^2) + re(1 | id)))
+    list(y ~ t + (1 | id) + scaled(cnt), log(pt) ~ t + re(1 | id) + scaled(x), x ~ t + re(1 + t | id), cnt ~ I(t^2) + re(1 | id)))
 }
 
 # ---- prepareData(): data arguments --------------------------------------------
@@ -18,7 +17,7 @@ test_that("prepareData(): one data frame serves every formula with the same keys
   expect_named(res$out, c("y", "pt"))
   expect_named(res$long, c("x", "cnt"))
   for (df in c(res$out, res$long)) expect_equal(df$.key, paste0("K", 1:12))
-  expect_equal(prepareData(pairForms(), d), prepareData(pairForms(), dataOut = d, dataLong = d))
+  expect_equal(prepareData(pairForms(), d), prepareData(pairForms(), data = pairData(pairForms(), d, d)))
 })
 
 test_that("prepareData(): only the formula's variables are kept, the response untransformed", {
@@ -33,56 +32,34 @@ test_that("prepareData(): only the formula's variables are kept, the response un
 test_that("prepareData(): a list named by response is matched in any order, by the response variable", {
   d <- fxSmallData()
   f <- pairForms()
-  res <- prepareData(f, dataOut = d, dataLong = list(cnt = d[1:4, ], x = d[3:6, ]))
+  res <- prepareData(f, data = pairData(f, d, list(cnt = d[1:4, ], x = d[3:6, ])))
   expect_named(res$long, c("x", "cnt"))
   expect_equal(res$long$x$x, d$x[3:6])
   expect_equal(res$long$x$.key, paste0("K", 3:6))
-  expect_equal(nrow(prepareData(f, dataOut = list(y = d, pt = d[1:3, ]), dataLong = d)$out$pt), 3L)
-  expect_error(prepareData(f, dataOut = list(y = d, `log(pt)` = d), dataLong = d),
-               "No data frame in `dataOut` for response\\(s\\): pt")
-})
-
-test_that("prepareData(): `data` serves each part; dataOut / dataLong override it", {
-  d <- fxSmallData()
-  f <- smallForms()
-  res <- prepareData(f, d, dataLong = d[1:4, ])
-  expect_equal(c(nrow(res$out$y), nrow(res$long$x)), c(12L, 4L))
-  res <- prepareData(f, d, dataOut = d[1:4, ])
-  expect_equal(c(nrow(res$out$y), nrow(res$long$x)), c(4L, 12L))
-  # a list `data` naming both parts, overridden per part
-  res <- prepareData(f, list(y = d[1:6, ], x = d), dataOut = d[1:9, ])
-  expect_equal(c(nrow(res$out$y), nrow(res$long$x)), c(9L, 12L))
-  res2 <- prepareData(f, list(y = d[1:6, ], x = d), dataLong = list(x = d[2:3, ]))
-  expect_equal(res2$long$x$.key, c("K2", "K3"))
-  expect_equal(nrow(res2$out$y), 6L)
+  expect_equal(nrow(prepareData(f, data = pairData(f, list(y = d, pt = d[1:3, ]), d))$out$pt), 3L)
+  expect_error(prepareData(f, list(y = d, `log(pt)` = d, x = d, cnt = d)),
+               "`data` do not correspond to any formula: log\\(pt\\)")
 })
 
 test_that("prepareData(): invalid data arguments are errors", {
   d <- fxSmallData()
   f <- smallForms()
-  expect_error(prepareData(f, dataOut = d), "No data for the longitudinal formulae")
-  expect_error(prepareData(f, dataLong = d), "No data for the outcome formulae")
   expect_error(prepareData(f), "give `data`")
-  expect_error(prepareData(f, dataOut = list(y = d, x = d), dataLong = d),
-               "`dataOut` do not correspond to any formula: x")
-  expect_error(prepareData(f, dataOut = d, dataLong = list(y = d)),
-               "No data frame in `dataLong` for response\\(s\\): x")
   expect_error(prepareData(f, list(y = d)), "No data frame in `data` for response\\(s\\): x")
   expect_error(prepareData(f, list(y = d, x = d, w = d)), "`data` do not correspond to any formula: w")
   expect_error(prepareData(f, list(y = d, x = d, y = d)), "unique names")
-  expect_error(prepareData(f, dataOut = d, dataLong = list(d, d)), "unique names")
   expect_error(prepareData(f, list(y = d, x = "a")), "not data frames: x")
   expect_error(prepareData(f, 1), "must be a data frame")
-  expect_error(prepareData(f, dataOut = d, dataLong = 1), "must be a data frame")
+  expect_error(prepareData(f, list(y = d, x = 1)), "not data frames: x")
   expect_error(prepareData(f, d[, names(d) != "t"]), "not found in `data`: t")
-  expect_error(prepareData(f, dataOut = d[, names(d) != "t"], dataLong = d), "not found in `dataOut`: t")
+  expect_error(prepareData(f, list(y = d[, names(d) != "t"], x = d)), "for 'y' not found in `data`: t")
   expect_error(prepareData(f, cbind(d, .key = 1)), "reserved")
 })
 
 test_that("prepareData(): keys from automatic row names agree between a data frame and its subsets", {
   d <- fxSmallData()
   f <- smallForms()
-  res <- prepareData(f, dataOut = d, dataLong = d[c(2, 4, 6, 11), ])
+  res <- prepareData(f, data = pairData(f, d, d[c(2, 4, 6, 11), ]))
   expect_equal(res$long$x$.key, c("K2", "K4", "K6", "K11"))
   i <- match(res$long$x$.key, res$out$y$.key)
   expect_equal(res$out$y$t[i], res$long$x$t)
@@ -94,7 +71,7 @@ test_that("prepareData(): explicit row names give the keys; they must be unique"
   f <- pairForms()
   dn <- d
   rownames(dn) <- paste0("obs", 12:1)
-  res <- prepareData(f, dataOut = dn, dataLong = list(x = dn[c(2, 6), ], cnt = d))
+  res <- prepareData(f, data = pairData(f, dn, list(x = dn[c(2, 6), ], cnt = d)))
   for (df in c(res$out, res$long)) expect_type(df$.key, "character")
   expect_equal(res$out$y$.key, paste0("Kobs", 12:1))
   expect_equal(res$long$x$.key, c("Kobs11", "Kobs7"))
@@ -105,7 +82,7 @@ test_that("prepareData(): explicit row names give the keys; they must be unique"
   expect_equal(res$out$y$y[i], dn$y[c(2, 6)])
   dd <- d
   attr(dd, "row.names") <- c(rep("r", 2), paste0("q", 3:12))
-  expect_error(prepareData(f, dataOut = d, dataLong = dd), "`dataLong` must be unique")
+  expect_error(prepareData(f, data = pairData(f, d, dd)), "`data` must be unique")
 })
 
 test_that("prepareData(): a tibble is treated as a plain data frame, alone or in a list", {
@@ -115,7 +92,7 @@ test_that("prepareData(): a tibble is treated as a plain data frame, alone or in
   td <- tibble::as_tibble(d)
   expect_equal(prepareData(f, td), prepareData(f, d))
   expect_equal(prepareData(f, list(y = td, x = d)), prepareData(f, d))
-  expect_equal(prepareData(f, dataOut = d, dataLong = list(x = td)), prepareData(f, d))
+  expect_equal(prepareData(f, data = pairData(f, d, list(x = td))), prepareData(f, d))
 })
 
 test_that("summarizeData(): a tibble gives the summary of the plain data frame", {
@@ -129,24 +106,21 @@ test_that("summarizeData(): a tibble gives the summary of the plain data frame",
 test_that("jsm(fit = FALSE): a tibble builds the same model as the plain data frame", {
   skip_if_not_installed("tibble")
   d <- fxSmallData()
-  mt <- jsm(list(y ~ t + scaled(x)), list(x ~ t + (1 | id)), data = tibble::as_tibble(d), fit = FALSE)
-  md <- jsm(list(y ~ t + scaled(x)), list(x ~ t + (1 | id)), data = d, fit = FALSE)
+  mt <- jsm(list(y ~ t + scaled(x), x ~ t + (1 | id)), data = tibble::as_tibble(d), fit = FALSE)
+  md <- jsm(list(y ~ t + scaled(x), x ~ t + (1 | id)), data = d, fit = FALSE)
   expect_equal(modelData(mt), modelData(md))
   expect_equal(dataSummary(mt), dataSummary(md))
   expect_equal(inlaData(mt), inlaData(md))
   expect_equal(deparse(inlaFormula(mt)), deparse(inlaFormula(md)))
 })
 
-test_that("jsm(fit = FALSE): `data` / `dataOut` lists named by response reach prepareData()", {
+test_that("jsm(fit = FALSE): a `data` list named by response reaches prepareData()", {
   d <- fxSmallData()
-  m <- jsm(list(y ~ t + scaled(x)), list(x ~ t + (1 | id)), data = list(y = d[1:6, ], x = d), fit = FALSE)
+  m <- jsm(list(y ~ t + scaled(x), x ~ t + (1 | id)), data = list(y = d[1:6, ], x = d), fit = FALSE)
   expect_equal(nrow(modelData(m)$out$y), 6L)
   expect_equal(nrow(modelData(m)$long$x), 12L)
   expect_equal(nrow(inlaData(m)), 6L + 12L + 6L)          # y, x, zero equations at the 6 y rows
-  m2 <- jsm(list(y ~ t + scaled(x)), list(x ~ t + (1 | id)), data = d, dataOut = list(y = d[1:9, ]), fit = FALSE)
-  expect_equal(nrow(modelData(m2)$out$y), 9L)
-  expect_equal(nrow(modelData(m2)$long$x), 12L)
-  expect_error(jsm(list(y ~ t + scaled(x)), list(x ~ t + (1 | id)), data = list(y = d), fit = FALSE),
+  expect_error(jsm(list(y ~ t + scaled(x), x ~ t + (1 | id)), data = list(y = d), fit = FALSE),
                "No data frame in `data` for response\\(s\\): x")
 })
 
@@ -174,7 +148,7 @@ test_that("prepareData(): character, factor and numeric grouping variables give 
 
 test_that("prepareData(): site:id grouping gives a factor column, a syntactic index and ':' labels", {
   d <- fxSmallData()
-  f <- collectFormulas(list(y ~ t + (1 | site:id) + scaled(x)), list(x ~ t + (1 | id)))
+  f <- collectFormulas(list(y ~ t + (1 | site:id) + scaled(x), x ~ t + (1 | id)))
   p <- prepareData(f, d)
   expect_named(p$out$y, c(".key", "y", "t", "site", "id", "site:id"))
   expect_equal(levels(p$out$y[["site:id"]]), c("A:S1", "A:S2", "B:S3", "B:S4"))
@@ -190,10 +164,10 @@ test_that("prepareData(): site:id grouping gives a factor column, a syntactic in
 
 test_that("prepareData(): link variables must be present in the outcome data", {
   d <- smallData()
-  f <- collectFormulas(list(y ~ 1 + scaled(x)), list(x ~ t + g + (1 | id)))
+  f <- collectFormulas(list(y ~ 1 + scaled(x), x ~ t + g + (1 | id)))
   expect_equal(f$out$y$linkVariables, c("id", "t", "g"))
-  expect_error(prepareData(f, dataOut = d[c("y", "id", "t")], dataLong = d),
-               "formula for 'y' not found in `dataOut`: g")
+  expect_error(prepareData(f, data = pairData(f, d[c("y", "id", "t")], d)),
+               "formula for 'y' not found in `data`: g")
   p <- prepareData(f, d)
   expect_named(p$out$y, c(".key", "y", "id", "t", "g"))
   expect_type(p$out$y$id, "character")               # link variables stay as given
@@ -254,9 +228,60 @@ test_that("prepareData(na.pass): a missing group / trials / exposure / link vari
   expect_equal(pg$out$k$.key, paste0("K", c(1:3, 5:9)))   # id is a link variable of k
   # cnt ~ 1: t is a link variable only
   dt <- d; dt$t[6] <- NA
-  expect_error(prepareData(f, dataOut = dt, dataLong = d), "Missing values in `t`.*'k'")
-  expect_equal(prepareData(f, dataOut = dt, dataLong = d, na.action = na.omit)$out$cnt$.key,
+  expect_error(prepareData(f, data = pairData(f, dt, d)), "Missing values in `t`.*'k'")
+  expect_equal(prepareData(f, data = pairData(f, dt, d), na.action = na.omit)$out$cnt$.key,
                paste0("K", c(1:5, 7:9)))
+})
+
+# ---- checkResponseScales() -----------------------------------------------------
+
+# The messages of the warnings of `expr`, in order (the warnings muffled).
+warningsOf <- function(expr) {
+  w <- character()
+  withCallingHandlers(expr, warning = function(cnd) {
+    w <<- c(w, conditionMessage(cnd))
+    invokeRestart("muffleWarning")
+  })
+  w
+}
+
+test_that("checkResponseScales(): a marker or outcome far from unit scale warns with the rescaling to use", {
+  d <- fxGridData(20, 0:2, seed = 3)
+  d$x1 <- rnorm(nrow(d)); d$y <- rbeta(nrow(d), 2, 3); d$g <- rnorm(nrow(d))
+  scales <- function(form, family = NULL, data = d) {
+    f <- collectFormulas(form, family = family)
+    checkResponseScales(f, prepareData(f, data))
+  }
+  beta <- list(y = betaFamily())
+  expect_no_warning(s <- scales(list(y ~ 1 + scaled(x1), x1 ~ 1 + t + (1 | id)), beta))
+  expect_true(is.na(s[["y"]]))                                     # beta: a link scale, not checked
+  expect_equal(s[["x1"]], sd(d$x1))
+  big <- transform(d, x1 = 100 * x1)
+  w <- warningsOf(scales(list(y ~ 1 + scaled(x1), x1 ~ 1 + t + (1 | id)), beta, big))
+  expect_length(w, 2L)
+  expect_match(w[1], "The response x1 has standard deviation 9\\d.*`I\\(x1 / 100\\) ~ \\.\\.\\.`")
+  expect_match(w[2], "gamma \\(x1 -> y\\) is of order SD\\(y\\) / SD\\(x1\\) = 0\\.01")
+  # a Gaussian outcome: its own SD and the ratio of the SDs
+  small <- transform(d, g = g / 1000)
+  w <- warningsOf(scales(list(g ~ 1 + scaled(x1), x1 ~ 1 + t + (1 | id)), data = small))
+  expect_match(w[1], "The response g has standard deviation .*`I\\(g \\* 1000\\) ~ \\.\\.\\.`")
+  expect_match(w[2], "gamma \\(x1 -> g\\) .*Rescale x1 so that its SD is closer to that of g")
+  # both scaled alike: the ratio is fine, each SD is not
+  both <- transform(d, g = 20 * g, x1 = 20 * x1)
+  w <- warningsOf(scales(list(g ~ 1 + scaled(x1), x1 ~ 1 + t + (1 | id)), data = both))
+  expect_length(w, 2L)
+  expect_false(any(grepl("association", w)))
+  # a rescaled left-hand side passes
+  expect_no_warning(scales(list(y ~ 1 + scaled(x1), I(x1 / 100) ~ 1 + t + (1 | id)), beta, big))
+})
+
+test_that("checkResponseScales(): jsm() checks only when it fits", {
+  d <- fxGridData(20, 0:2, seed = 3)
+  d$x1 <- 1000 * rnorm(nrow(d)); d$y <- rnorm(nrow(d))
+  expect_no_warning(jsm(list(y ~ 1 + scaled(x1), x1 ~ 1 + t + (1 | id)), data = d, fit = FALSE))
+  local_mocked_bindings(fitModel = function(x) x)
+  w <- warningsOf(jsm(list(y ~ 1 + scaled(x1), x1 ~ 1 + t + (1 | id)), data = d, time = "t"))
+  expect_match(w, "The response x1 has standard deviation|gamma \\(x1 -> y\\) is of order")
 })
 
 # ---- summarizeData() ----------------------------------------------------------
@@ -286,7 +311,7 @@ test_that("summarizeData(): rows, complete rows, groups and zero equations per e
   expect_output(print(s), "Missing values per variable")
   expect_output(print(s), "id: 4")
   # dropping a whole subject from the long data lowers its group count only
-  s2 <- summarizeData(f, dataOut = d, dataLong = d[d$id != "S4", ])
+  s2 <- summarizeData(f, data = pairData(f, d, d[d$id != "S4", ]))
   expect_equal(s2$equations$groups[2], "id: 3")
   expect_equal(s2$zero$rows, 10L)       # zero equations come from the outcome rows
 })
@@ -296,9 +321,8 @@ test_that("summarizeData(): list data, several groups, a long formula without ra
   md <- fxMissingData()                 # long: x and t missing, no S4; out: t (link variable of y) missing
   dLong <- md$long
   dOut <- md$out
-  f <- collectFormulas(list(y ~ 1 + (1 | id) + (1 | site) + scaled(x) + scaled(cnt)),
-                       list(x ~ 1 + t + (1 + t | id), cnt ~ t))
-  s <- summarizeData(f, dataOut = dOut, dataLong = list(x = dLong, cnt = d))
+  f <- collectFormulas(list(y ~ 1 + (1 | id) + (1 | site) + scaled(x) + scaled(cnt), x ~ 1 + t + (1 + t | id), cnt ~ t))
+  s <- summarizeData(f, data = pairData(f, dOut, list(x = dLong, cnt = d)))
   e <- s$equations
   expect_equal(e$part, c("out", "long", "long"))
   expect_equal(e$response, c("y", "x", "cnt"))
@@ -307,12 +331,12 @@ test_that("summarizeData(): list data, several groups, a long formula without ra
   expect_equal(e$dropped, c(1L, 2L, 0L))
   expect_equal(e$groups, c("id: 4, site: 2", "id: 3", ""))
   # complete rows = what prepareData(na.action = na.omit) keeps
-  dat <- prepareData(f, dataOut = dOut, dataLong = list(x = dLong, cnt = d), na.action = na.omit)
+  dat <- prepareData(f, data = pairData(f, dOut, list(x = dLong, cnt = d)), na.action = na.omit)
   expect_equal(e$complete, c(nrow(dat$out$y), nrow(dat$long$x), nrow(dat$long$cnt)))
   # one list: the order of the list
   fl <- collectFormulas(list(x ~ 1 + t + (1 + t | id), y ~ 1 + (1 | id) + (1 | site) + scaled(x) + scaled(cnt),
                              cnt ~ t))
-  el <- summarizeData(fl, dataOut = dOut, dataLong = list(x = dLong, cnt = d))$equations
+  el <- summarizeData(fl, data = pairData(fl, dOut, list(x = dLong, cnt = d)))$equations
   expect_equal(el$response, c("x", "y", "cnt"))
   expect_equal(el[match(e$response, el$response), names(el)], e, ignore_attr = TRUE)
   m <- s$missing
@@ -326,7 +350,7 @@ test_that("summarizeData(): list data, several groups, a long formula without ra
   expect_equal(z$vars, c("id, t", "t"))
   expect_equal(z$rows, c(11L, 3L))      # unique (id, t) / t among the complete outcome rows
   # duplicated outcome rows do not add zero equations
-  expect_equal(summarizeData(f, dataOut = rbind(dOut, dOut), dataLong = list(x = dLong, cnt = d))$zero$rows,
+  expect_equal(summarizeData(f, data = pairData(f, rbind(dOut, dOut), list(x = dLong, cnt = d)))$zero$rows,
                c(11L, 3L))
 })
 
@@ -334,7 +358,7 @@ test_that("summarizeData(): missing values in aux and link variables are counted
   d <- fxSmallData()
   d$n[2] <- NA                          # trials() of k
   d$t[5] <- NA                          # covariate of x, link variable of k
-  f <- collectFormulas(list(k | trials(n) ~ 1 + scaled(x)), list(x ~ t + (1 | id)),
+  f <- collectFormulas(list(k | trials(n) ~ 1 + scaled(x), x ~ t + (1 | id)),
                        family = list(k = "binomial"))
   s <- summarizeData(f, d)
   m <- s$missing
@@ -357,12 +381,12 @@ test_that("summarizeData(): a fixture model with aux variables", {
   expect_output(print(s), "none")
 })
 
-test_that("summarizeData(): `data` equals dataOut + dataLong; a model without random effects", {
+test_that("summarizeData(): one data frame equals the list by response; a model without random effects", {
   d <- fxSmallData()
   f <- smallForms()
-  expect_equal(summarizeData(f, d), summarizeData(f, dataOut = d, dataLong = d))
-  expect_error(summarizeData(f, dataOut = d), "No data for the longitudinal formulae")
-  s0 <- summarizeData(collectFormulas(y ~ t + scaled(x), x ~ t), data.frame(y = 1:3, t = 1:3, x = 1:3))
+  expect_equal(summarizeData(f, d), summarizeData(f, data = pairData(f, d, d)))
+  expect_error(summarizeData(f, list(y = d)), "No data frame in `data` for response\\(s\\): x")
+  s0 <- summarizeData(collectFormulas(c(y ~ t + scaled(x), x ~ t)), data.frame(y = 1:3, t = 1:3, x = 1:3))
   expect_equal(s0$equations$groups, c("", ""))
   expect_equal(s0$zero$rows, 3L)
   expect_output(print(s0), "Equations")
@@ -371,6 +395,15 @@ test_that("summarizeData(): `data` equals dataOut + dataLong; a model without ra
 })
 
 # ---- namingScheme() ------------------------------------------------------------
+
+test_that("fillValue(): placeholders filled per element; NA values give NA; unknown placeholders kept", {
+  expect_equal(fillValue("{resp}|{level}", resp = "y", level = c("a", "b")), c("y|a", "y|b"))
+  expect_equal(fillValue("{a}_{a}", a = 1:2), c("1_1", "2_2"))
+  expect_equal(fillValue("{a}-{b}", a = c("x", NA)), c("x-{b}", NA))
+  expect_equal(fillValue(c("{a}1", "{a}2"), a = c("z", "w")), c("z1", "w2"))
+  expect_equal(fillValue("plain"), "plain")
+  expect_equal(fillValue("{a}", a = "{b}", b = "no"), "{b}")          # a value is not filled again
+})
 
 test_that("namingScheme(): defaults, overrides and invalid templates", {
   nm <- namingScheme()
@@ -461,11 +494,11 @@ test_that("namingScheme(): trials / exposure / event templates name the input co
   expect_equal(a$E[12 + seq_len(12)], d$pt)
   s <- fxSpec("surv")
   fs <- fxForms("surv")
-  inls <- buildInlaFormula(fs, prepareData(fs, dataOut = s$dataOut, dataLong = s$dataLong),
+  inls <- buildInlaFormula(fs, prepareData(fs, data = pairData(fs, s$data$time, s$data$x1)),
                            naming = namingScheme(event = "{resp}_status"))
   expect_equal(inls$inputs$time, c(event = "time_status"))
   expect_equal(names(inls$stacks$time$main)[1:2], c("time_time", "time_status"))
-  expect_equal(inls$stacks$time$main$time_status, s$dataOut$status)
+  expect_equal(inls$stacks$time$main$time_status, s$data$time$status)
 })
 
 test_that("namingScheme(): duplicated resulting names are an error", {
@@ -483,7 +516,7 @@ test_that("namingScheme(): response / zero-response / weight columns colliding w
   expect_error(buildSmall(f, naming = namingScheme(zeroWeight = "{long}_t")),
                "duplicated INLA names: x_t")
   # the response column of a trials() response colliding with its input column
-  fk <- collectFormulas(list(k | trials(n) ~ t + scaled(x)), list(x ~ t + (1 | id)),
+  fk <- collectFormulas(list(k | trials(n) ~ t + scaled(x), x ~ t + (1 | id)),
                         family = list(k = "binomial"))
   expect_error(buildSmall(fk, naming = namingScheme(trials = "{resp}_{resp}")),
                "duplicated INLA names: k_k")
@@ -496,7 +529,7 @@ test_that("namingScheme(): response / zero-response / weight columns colliding w
   # outcomes shares its weight column by design and is not a duplicate)
   expect_error(buildSmall(pairForms(), naming = namingScheme(zeroWeight = "W")),
                "duplicated INLA names: W")
-  f2 <- collectFormulas(list(y ~ t + scaled(x), log(pt) ~ t + scaled(x)), list(x ~ t + (1 | id)))
+  f2 <- collectFormulas(list(y ~ t + scaled(x), log(pt) ~ t + scaled(x), x ~ t + (1 | id)))
   expect_equal(buildSmall(f2)$zero$x_pt$weight, "x_WEIGHT")
 })
 
@@ -611,8 +644,7 @@ test_that("buildInlaFormula(): a user `hyper` on a block without prior is embedd
 
 test_that("buildInlaFormula(): user f() parameters are merged; a user hyper overriding a prior warns", {
   f <- collectFormulas(
-    list(y ~ t + scaled(x, prior = normalCoef(0, 1), hyper = list(beta = list(param = c(1, 1))))),
-    list(x ~ t + re(1 | id, prior = pcSd(1), hyper = list(prec = list(prior = "loggamma")),
+    list(y ~ t + scaled(x, prior = normalCoef(0, 1), hyper = list(beta = list(param = c(1, 1)))), x ~ t + re(1 | id, prior = pcSd(1), hyper = list(prec = list(prior = "loggamma")),
                     constr = TRUE)))
   ws <- character()
   inl <- withCallingHandlers(buildSmall(f), warning = function(w) {
@@ -629,8 +661,7 @@ test_that("buildInlaFormula(): user f() parameters are merged; a user hyper over
 })
 
 test_that("buildInlaFormula(): a user hyper that sets neither prior nor param is merged silently", {
-  f <- collectFormulas(list(y ~ t + scaled(x, prior = normalCoef(0, 1), hyper = list(beta = list(initial = 1)))),
-                       list(x ~ t + re(1 | id, prior = pcSd(1), hyper = list(prec = list(initial = 2)))))
+  f <- collectFormulas(list(y ~ t + scaled(x, prior = normalCoef(0, 1), hyper = list(beta = list(initial = 1))), x ~ t + re(1 | id, prior = pcSd(1), hyper = list(prec = list(initial = 2)))))
   expect_no_warning(inl <- buildSmall(f))
   expect_equal(termHyper(inl, "x_1_id")$prec, list(prior = "pc.prec", param = c(1, 0.01), initial = 2))
   expect_equal(termHyper(inl, "y_FROM_x_id_t")$beta,
@@ -707,8 +738,7 @@ test_that("buildInlaFormula(): the scaled term copies the zero field with the de
 
 test_that("buildInlaFormula(): zero equations exist only for the linked (long, outcome) pairs", {
   d <- fxSmallData()
-  f <- collectFormulas(list(y ~ 1 + t + scaled(x), k ~ 1 + t + scaled(cnt), pt ~ 1 + t),
-                       list(x ~ 1 + t + (1 | id), cnt ~ 1 + t + (1 | id)))
+  f <- collectFormulas(list(y ~ 1 + t + scaled(x), k ~ 1 + t + scaled(cnt), outcome(pt) ~ 1 + t, x ~ 1 + t + (1 | id), cnt ~ 1 + t + (1 | id)))
   dat <- prepareData(f, d)
   inl <- buildInlaFormula(f, dat)
   expect_named(inl$zero, c("x_y", "cnt_k"))
@@ -729,7 +759,7 @@ test_that("buildInlaFormula(): zero-equation factor levels come from the long da
   d <- smallData()
   f <- smallForms("(1 | id)", fixed = "t + g")
   dOut <- d[d$g == "v", ]            # outcome rows only at level v
-  inl <- buildSmall(f, dataOut = dOut, dataLong = d)
+  inl <- buildSmall(f, data = pairData(f, dOut, d))
   z <- inl$stacks$x$y
   expect_equal(nrow(z), nrow(dOut))
   expect_named(z, names(inl$stacks$x$main))
@@ -739,8 +769,8 @@ test_that("buildInlaFormula(): zero-equation factor levels come from the long da
 
 test_that("buildInlaFormula(): a subject without long data still gets a zero equation (outcome with RE)", {
   d <- fxSmallData()
-  f <- collectFormulas(list(y ~ t + (1 | id) + scaled(x)), list(x ~ t + (1 | id)))
-  inl <- buildSmall(f, dataOut = d, dataLong = d[d$id != "S4", ])
+  f <- collectFormulas(list(y ~ t + (1 | id) + scaled(x), x ~ t + (1 | id)))
+  inl <- buildSmall(f, data = pairData(f, d, d[d$id != "S4", ]))
   z <- inl$stacks$x$y
   expect_equal(nrow(z), 12L)
   expect_true("x|TO|y|S4|1" %in% z$x_TO_y_id_t)
@@ -750,14 +780,14 @@ test_that("buildInlaFormula(): a subject without long data still gets a zero equ
 
 test_that("buildInlaFormula(): a subject without long data still gets a zero equation (outcome without RE)", {
   d <- fxSmallData()
-  inl <- buildSmall(smallForms(), dataOut = d, dataLong = d[d$id != "S4", ])
+  inl <- buildSmall(smallForms(), data = pairData(smallForms(), d, d[d$id != "S4", ]))
   z <- inl$stacks$x$y
   expect_true("x|TO|y|S4|1" %in% z$x_TO_y_id_t)
   expect_true(all(z$x_1_id %in% inl$levels$x_1_id))
   expect_equal(inl$groups$id, c("S1", "S2", "S3", "S4"))
   # an interaction group, and a marker without observations at one site
   f <- smallForms("(1 | site:id)")
-  inl <- buildSmall(f, dataOut = d, dataLong = d[d$id != "S4", ])
+  inl <- buildSmall(f, data = pairData(f, d, d[d$id != "S4", ]))
   expect_true(all(inl$stacks$x$y$x_1_site.id %in% inl$levels$x_1_site.id))
   expect_true("B:S4" %in% inl$groups[["site:id"]])
 })
@@ -766,9 +796,9 @@ test_that("buildInlaFormula(): outcome rows are matched by covariate values, als
   md <- fxMissingData()                 # see helper-build.R
   dLong <- md$long
   dOut <- md$out
-  f <- collectFormulas(list(y ~ 1 + (1 | id) + scaled(x)), list(x ~ 1 + t + (1 + t | id)))
+  f <- collectFormulas(list(y ~ 1 + (1 | id) + scaled(x), x ~ 1 + t + (1 + t | id)))
   expect_equal(f$out$y$linkVariables, "t")
-  dat <- prepareData(f, dataOut = dOut, dataLong = dLong, na.action = na.omit)
+  dat <- prepareData(f, data = pairData(f, dOut, dLong), na.action = na.omit)
   inl <- buildInlaFormula(f, dat)
   y <- inl$stacks$y$main
   m <- inl$stacks$x$main
@@ -798,17 +828,117 @@ test_that("buildInlaFormula(): outcome rows sharing (id, t) give one zero row; a
   dOut <- d[c(1, 1, 2, 2, 2, 5), ]          # S1 t = 0 (x2), S1 t = 1 (x3), S2 t = 1
   dOut$y <- seq_len(6)
   rownames(dOut) <- NULL
-  inl <- buildSmall(smallForms(), dataOut = dOut, dataLong = d)
+  inl <- buildSmall(smallForms(), data = pairData(smallForms(), dOut, d))
   expect_equal(nrow(inl$stacks$y$main), 6L)
   expect_equal(inl$stacks$x$y$x_TO_y_id_t, c("x|TO|y|S1|0", "x|TO|y|S1|1", "x|TO|y|S2|1"))
   expect_equal(inl$levels$x_TO_y_id_t, inl$stacks$x$y$x_TO_y_id_t)
   expect_false(anyDuplicated(inl$stacks$x$y$x_TO_y_id_t) > 0)
   # with g in the long formula, rows of the same (id, t) but another g differ
   dOut$g <- factor(c("u", "v", "u", "u", "w", "v"), levels = levels(d$g))
-  inl2 <- buildSmall(smallForms("(1 | id)", fixed = "t + g"), dataOut = dOut, dataLong = d)
+  inl2 <- buildSmall(smallForms("(1 | id)", fixed = "t + g"), data = pairData(smallForms("(1 | id)", fixed = "t + g"), dOut, d))
   expect_equal(nrow(inl2$stacks$x$y), 5L)
   expect_equal(inl2$stacks$x$y$x_gv, c(0, 1, 0, 0, 1))
   expect_equal(inl2$stacks$x$y$x_gw, c(0, 0, 0, 1, 0))
+})
+
+# T53: data with an outcome measured at t = 0 and 3 only, a marker at t = 0..4
+t53Data <- function() {
+  set.seed(53)
+  d <- data.frame(id = rep(sprintf("S%d", 1:8), each = 5), t = rep(0:4, 8))
+  d$x <- d$t + stats::rnorm(40)
+  dy <- d[d$t %in% c(0, 3), c("id", "t")]
+  dy$y <- stats::rnorm(nrow(dy))
+  list(x = d, y = dy)
+}
+
+test_that("buildInlaFormula(): data-dependent terms (scale(), poly(), ns()) in zero rows take the marker's values (T53)", {
+  d <- t53Data()
+  for (rhs in c("scale(t)", "poly(t, 2)", "splines::ns(t, 2)")) {
+    f <- stats::as.formula(paste("x ~", rhs, "+ (1 | id)"))
+    m <- jsm(list(y ~ scaled(x), f), data = d, fit = FALSE)
+    st <- m$inla$stacks$x
+    cols <- setdiff(names(m$inla$fixed$x$columns), "x_1")
+    tZero <- as.numeric(sub("^.*\\|", "", st$y$x_TO_y_id_t))
+    obs <- st$main[match(tZero, d$x$t), cols, drop = FALSE]
+    expect_equal(unname(as.matrix(st$y[, cols])), unname(as.matrix(obs)), info = rhs)
+  }
+  # an outcome at a single time: the spline is still the marker's (before: an error from ns())
+  dy0 <- d$y[d$y$t == 0, ]
+  m <- jsm(list(y ~ scaled(x), x ~ splines::ns(t, 2) + (1 | id)), data = list(x = d$x, y = dy0), fit = FALSE)
+  expect_true(all(m$inla$stacks$x$y$x_ns.t.2.1 == 0))
+})
+
+test_that("buildInlaFormula(): a latent equation's markers keep their data-dependent terms at its points (T53)", {
+  d <- t53Data()
+  m <- jsm(list(y ~ scaled(eta), latent(eta) ~ scale(t) + scaled(x), x ~ scale(t) + (1 | id)),
+           data = d, fit = FALSE)
+  st <- m$inla$stacks
+  sc <- function(t, ref) (t - mean(ref)) / stats::sd(ref)
+  tZero <- as.numeric(sub("^.*\\|", "", st$x$eta$x_TO_eta_id_t))
+  expect_equal(st$x$eta$x_scale.t., sc(tZero, d$x$t))
+  # the latent equation's own terms: from its points (the outcome's times 0 and 3)
+  lat <- st$eta[[1]]
+  expect_equal(lat$eta_scale.t., sc(m$inla$latentPoints$eta$t, d$y$t))
+})
+
+test_that("buildInlaFormula(): scaled(x, at = ) evaluates the marker at the given values (T54)", {
+  d <- t53Data()
+  dy <- data.frame(id = unique(d$x$id), y = seq_len(8))          # one row per subject, no time
+  m <- jsm(list(y ~ scaled(x, at = list(t = 0)), x ~ t + (1 | id)), data = list(x = d$x, y = dy), fit = FALSE)
+  z <- m$inla$stacks$x$y
+  expect_identical(z$x_TO_y_id_t, paste0("x|TO|y|", unique(d$x$id), "|0"))
+  expect_true(all(z$x_t == 0))
+  expect_identical(m$inla$stacks$y$main$y_FROM_x_id_t, z$x_TO_y_id_t)
+  expect_identical(summarizeData(m$forms, list(x = d$x, y = dy))$zero$rows, 8L)
+  expect_match(capture.output(print(m)), "Associations:  y <- x (t = 0)", fixed = TRUE, all = FALSE)
+  expect_match(format(latexEquation(m)), "u^{(x \\to y)}_{\\mathrm{id}[i],0}", fixed = TRUE)
+  # a lag: the outcome at t links to the marker at t - 1; rows sharing (id, t - 1) share a zero row
+  dz <- d$x[d$x$t > 0, c("id", "t")]
+  dz$z <- seq_len(nrow(dz))
+  m <- jsm(list(z ~ t + scaled(x, at = list(t = t - 1)), x ~ t + (1 | id)), data = list(x = d$x, z = dz),
+           fit = FALSE)
+  st <- m$inla$stacks
+  expect_identical(st$z$main$z_FROM_x_id_t, paste0("x|TO|z|", dz$id, "|", dz$t - 1))
+  expect_setequal(st$x$z$x_t, 0:3)
+  expect_match(format(latexEquation(m)), "\\mathrm{id}[i],t_{i} - 1}", fixed = TRUE)
+  # the value must have the covariate's type
+  expect_error(jsm(list(y ~ scaled(x, at = list(t = "0")), x ~ t + (1 | id)), data = list(x = d$x, y = dy),
+                   fit = FALSE), "gives `t` a value that is not a number, but it is numeric in the data of x")
+})
+
+test_that("buildInlaFormula(): scaled(x, by = g) gives one copy per level, used by its rows (T54)", {
+  d <- t53Data()
+  dy <- data.frame(id = unique(d$x$id), arm = factor(rep(c("B", "A"), 4), levels = c("B", "A")), y = 1:8)
+  m <- jsm(list(y ~ scaled(x, by = arm, at = list(t = 0)), x ~ t + (1 | id)), data = list(x = d$x, y = dy),
+           fit = FALSE)
+  sc <- m$inla$scaled
+  expect_identical(unname(vapply(sc, `[[`, "", "index")), c("y_FROM_x_id_t_armB", "y_FROM_x_id_t_armA"))  # factor order
+  expect_identical(unname(vapply(sc, `[[`, "", "level")), c("B", "A"))
+  expect_identical(unique(unname(vapply(sc, function(s) s$term$copy, ""))), "x_TO_y_id_t")             # one zero field
+  st <- m$inla$stacks$y$main
+  lab <- paste0("x|TO|y|", dy$id, "|0")
+  expect_identical(st$y_FROM_x_id_t_armB, ifelse(dy$arm == "B", lab, NA))
+  expect_identical(st$y_FROM_x_id_t_armA, ifelse(dy$arm == "A", lab, NA))
+  h <- latentHyperRows(m$inla)
+  h <- h[h$type == "association", ]
+  expect_identical(h$by, c("arm = B", "arm = A"))
+  expect_identical(h$parameter, c("gamma (x -> y, arm = B)", "gamma (x -> y, arm = A)"))
+  expect_match(format(latexEquation(m)), "\\gamma_{y,x,\\mathrm{arm}[i]}", fixed = TRUE)
+  expect_match(capture.output(print(m)), "y <- x (t = 0, by arm)", fixed = TRUE, all = FALSE)
+  # a latent target: one copy of the latent field per level
+  m <- jsm(list(y ~ scaled(eta, by = arm), latent(eta) ~ 1 + scaled(x), x ~ t + (1 | id)),
+           data = list(x = d$x, y = merge(dy, d$x[d$x$t == 0, c("id", "t")])), fit = FALSE)
+  expect_length(m$inla$scaled[vapply(m$inla$scaled, function(s) isTRUE(s$latent), NA)], 2L)
+  expect_identical(sum(!is.na(m$inla$stacks$y$main$y_FROM_eta_id_t_armA)), 4L)
+})
+
+test_that("predictionModel(): appended prediction rows do not move the data-dependent terms (T53)", {
+  d <- t53Data()$x
+  m <- jsm(x ~ scale(t) + (1 | id), data = d, fit = FALSE)
+  pm <- predictionModel(m, data.frame(id = "S1", t = 10), "x")$model
+  main <- pm$inla$stacks$x$main
+  expect_equal(main$x_scale.t.[seq_len(nrow(d))], m$inla$stacks$x$main$x_scale.t.)
+  expect_equal(main$x_scale.t.[nrow(main)], (10 - mean(d$t)) / stats::sd(d$t))
 })
 
 # ---- buildInlaFormula(): stacks, families and inputs ---------------------------
@@ -869,7 +999,7 @@ test_that("buildInlaFormula(): families, controlFamily, inputs and survival are 
 test_that("buildInlaFormula(): a non-default link appears in controlFamily", {
   d <- fxSmallData()
   d$k <- rep(0:1, 6)
-  f <- collectFormulas(list(k ~ t + scaled(x)), list(x ~ t + (1 | id)),
+  f <- collectFormulas(list(k ~ t + scaled(x), x ~ t + (1 | id)),
                        family = list(k = binomialFamily(link = "probit")))
   inl <- buildSmall(f, d)
   expect_equal(inl$controlFamily$k_k$control.link, list(model = "probit"))
@@ -884,10 +1014,10 @@ test_that("buildInlaFormula(): a survival outcome gives an event column, NA in z
   expect_equal(inl$inputs$time, c(event = "time_event"))
   st <- inl$stacks$time$main
   expect_equal(names(st)[1:2], c("time_time", "time_event"))
-  expect_equal(st$time_event, s$dataOut$status)
-  expect_equal(st$time_time, s$dataOut$time)
+  expect_equal(st$time_event, s$data$time$status)
+  expect_equal(st$time_time, s$data$time$time)
   expect_true(all(is.na(inl$stacks$x1$time$time_event)))
-  expect_equal(nrow(inl$stacks$x1$time), nrow(s$dataOut))     # one zero equation per subject (t = 0)
+  expect_equal(nrow(inl$stacks$x1$time), nrow(s$data$time))     # one zero equation per subject (t = 0)
   expect_match(paste(formatInlaFormula(inl, nrows = 1), collapse = "\n"), "time_event")
 })
 
@@ -995,6 +1125,7 @@ test_that("inlaArgumentList(): response matrix, Ntrials / E and link per row", {
 })
 
 test_that("inlaArgumentList(): verbose, threads and inlaOptions are merged; reserved names refused", {
+  withr::local_options(mvrem.threads = NULL)   # setup-threads.R sets 1
   inl <- fxModel("multi", fit = FALSE)$inla
   a <- inlaArgumentList(inl)
   expect_false(a$verbose)
@@ -1030,7 +1161,7 @@ test_that("inlaArgumentList(): a survival response is an inla.surv inside a list
   expect_true(is.list(a$data$MX) && !is.matrix(a$data$MX))
   expect_s3_class(a$data$MX$time_time, "inla.surv")
   expect_null(a$data$time_event)
-  expect_equal(a$data$MX$time_time$event[seq_len(nrow(s$dataOut))], s$dataOut$status)
+  expect_equal(a$data$MX$time_time$event[seq_len(nrow(s$data$time))], s$data$time$status)
 })
 
 test_that("inlaArgumentList(): a survival response needs INLA", {
@@ -1040,55 +1171,57 @@ test_that("inlaArgumentList(): a survival response needs INLA", {
 
 test_that("buildInlaFormula() / jsm(): a formula without fixed effects (B22)", {
   d <- fxData()$long
-  m <- jsm(list(y ~ t + scaled(x1)), list(x1 ~ 0 + (1 | id)), data = d, fit = FALSE)
+  m <- jsm(list(y ~ t + scaled(x1), x1 ~ 0 + (1 | id)), data = d, fit = FALSE)
   expect_length(inlaSpec(m)$fixed$x1$columns, 0L)
   expect_false(any(grepl("^x1_1\\b|^x1_t\\b", names(inlaData(m)))))
   expect_match(deparse1(inlaFormula(m)), "f\\(x1_1_id")
   expect_s3_class(latexEquation(m), "mvremLatex")
   expect_no_error(withNullDevice(plotModel(m)))
-  m2 <- jsm(list(y ~ 0 + scaled(x1)), list(x1 ~ t + (1 | id)), data = d, fit = FALSE)
+  m2 <- jsm(list(y ~ 0 + scaled(x1), x1 ~ t + (1 | id)), data = d, fit = FALSE)
   expect_length(inlaSpec(m2)$fixed$y$columns, 0L)
 })
 
 test_that("prepareData(): a data frame without rows, or na.action dropping every row of a response (B23)", {
   s <- fxSpec("beta")
-  expect_error(jsm(s$formOut, s$formLong, data = s$data[0, ], family = s$family, fit = FALSE),
+  expect_error(jsm(c(s$out, s$long), data = s$data[0, ], family = s$family, fit = FALSE),
                "data frame in `data` for response 'y' has no rows")
   dd <- s$data; dd$y <- NA
-  expect_error(jsm(s$formOut, s$formLong, data = dd, family = s$family, na.action = na.omit, fit = FALSE),
+  expect_error(jsm(c(s$out, s$long), data = dd, family = s$family, na.action = na.omit, fit = FALSE),
                "No rows left for response 'y': `na.action` dropped all 160 rows")
   # with na.pass the all-missing response is kept (INLA predicts every row) and the summary
   # counts 0 complete rows without failing
-  m <- jsm(s$formOut, s$formLong, data = dd, family = s$family, fit = FALSE)
+  m <- jsm(c(s$out, s$long), data = dd, family = s$family, fit = FALSE)
   expect_equal(dataSummary(m)$equations$complete[dataSummary(m)$equations$response == "y"], 0L)
   dd$x1 <- NA                                                   # a marker with no value at all
-  m <- jsm(s$formOut, s$formLong, data = dd, family = s$family, fit = FALSE)
+  m <- jsm(c(s$out, s$long), data = dd, family = s$family, fit = FALSE)
   expect_equal(nrow(modelData(m)$long$x1), 160L)
 })
 
 test_that("prepareData(): a link variable of different type in the outcome and the long data (B24)", {
   s <- fxSpec("beta")
   do <- s$data; do$t <- as.character(do$t)
-  expect_error(jsm(s$formOut, s$formLong, dataOut = do, dataLong = s$data, family = s$family, fit = FALSE),
+  expect_error(jsm(c(s$out, s$long), data = pairData(c(s$out, s$long), do, s$data), family = s$family, fit = FALSE),
                "Variable `t` is character in the data of 'y' but numeric in the data of 'x1'")
   # integer vs double is the same type; a factor vs character grouping variable is matched by value
   do <- s$data; do$t <- as.integer(do$t * 2)
-  expect_no_error(jsm(list(y ~ t + scaled(x1)), s$formLong, dataOut = do, dataLong = s$data,
+  expect_no_error(jsm(c(list(y ~ t + scaled(x1)), s$long), data = pairData(c(list(y ~ t + scaled(x1)), s$long), do, s$data),
                       family = s$family, fit = FALSE))
 })
 
 test_that("buildInlaFormula(): a categorical covariate with a single value is an error naming it (P7)", {
   d <- fxData()$long; d$grp <- factor("a")
-  expect_error(jsm(list(y ~ grp + scaled(x1)), list(x1 ~ t + (1 | id)), data = d, fit = FALSE),
+  expect_error(jsm(list(y ~ grp + scaled(x1), x1 ~ t + (1 | id)), data = d, fit = FALSE),
                "Covariate `grp` of the formula for 'y' has a single value \\('a'\\)")
 })
 
 test_that("jsm(): flags, threads and inlaOptions are validated up front", {
   s <- fxSpec("beta")
-  j <- function(...) jsm(s$formOut, s$formLong, data = s$data, family = s$family, fit = FALSE, ...)
+  j <- function(...) jsm(c(s$out, s$long), data = s$data, family = s$family, fit = FALSE, ...)
   expect_error(j(verbose = "yes"), "`verbose` must be TRUE or FALSE")
-  expect_error(jsm(s$formOut, s$formLong, data = s$data, fit = NA), "`fit` must be TRUE or FALSE")
-  expect_error(j(criteria = 1), "`criteria` must be TRUE or FALSE")
+  expect_error(jsm(c(s$out, s$long), data = s$data, fit = NA), "`fit` must be TRUE or FALSE")
+  expect_error(j(keep = 1), "`keep` must be a subset")
+  expect_error(j(control = list(foo = 1)), "Unknown `control` entry: foo")
+  expect_error(j(control = list(1)), "`control` must be a named list")
   expect_error(j(threads = -1), "`threads` must be NULL, a whole number >= 1")
   expect_error(j(threads = 2.5), "`threads`")
   expect_error(j(inlaOptions = "x"), "`inlaOptions` must be a named list")
@@ -1096,6 +1229,6 @@ test_that("jsm(): flags, threads and inlaOptions are validated up front", {
   expect_error(j(inlaOptions = list(family = "x")), "must not set `family`")
   m <- j(threads = 2L, inlaOptions = list(control.inla = list(strategy = "gaussian")))
   expect_equal(m$options$threads, 2L)
-  expect_error(refit(m, threads = 0), "`threads`")
+  expect_error(update(m, threads = 0), "`threads`")
   expect_error(inlaData(m, n = -1), "`n` must be a single number >= 0")
 })

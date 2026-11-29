@@ -1,7 +1,7 @@
 #' Likelihood families
 #'
 #' Constructors of the likelihood family of a response, given in `family`
-#' (or `familyOut` / `familyLong`) of [collectFormulas()], e.g.
+#' of [jsm()] / [collectFormulas()], e.g.
 #' `family = list(y = betaFamily(phi = gammaPrec(1, 0.1)))`. Each sets the
 #' INLA likelihood, its link and the priors of its hyperparameters, i.e. the
 #' response's entry of INLA's `control.family`.
@@ -74,8 +74,8 @@
 #' @param type Zero-inflation type: `1` (\eqn{y = 0} with probability \eqn{\pi},
 #'   otherwise from the count distribution) or `0` (\eqn{P(y = 0) = \pi},
 #'   positive values from the zero-truncated count distribution).
-#' @param family For `inlaFamily()`: name of an INLA likelihood (see
-#'   [inlaFamilies()]); survival likelihoods only through `weibullSurvFamily()`
+#' @param family For `inlaFamily()`: name of an INLA likelihood (listed by
+#'   `INLA::inla.list.models("likelihood")`); survival likelihoods only through `weibullSurvFamily()`
 #'   / `exponentialSurvFamily()`.
 #' @param hyper For `inlaFamily()`: named list of hyperparameter priors, keyed
 #'   by INLA's names (e.g. `prec`, or `theta1`).
@@ -306,7 +306,8 @@ checkInlaFamily <- function(family, where) {
   }
   lik <- INLA::inla.models()$likelihood
   if (!family %in% names(lik))
-    stop("Unknown INLA likelihood family in ", where, ": ", family, ". See inlaFamilies().",
+    stop("Unknown INLA likelihood family in ", where, ": ", family,
+         ". INLA's likelihoods: INLA::inla.list.models(\"likelihood\").",
          call. = FALSE)
   if (isTRUE(lik[[family]]$survival))
     stop("Survival likelihood '", family, "' (", where, ") is not supported; use ",
@@ -342,15 +343,8 @@ familyFromName <- function(name, where) {
 
 defaultFamily <- function() gaussianFamily()
 
-#' INLA `control.family` entry of a family
-#'
-#' @param x An `mvremFamily` object (see [families]).
-#' @return A named list: `control.link` (when the link differs from INLA's
-#'   default), `hyper` (hyperparameters with a prior) and the `control`
-#'   entries of the family.
-#' @examples
-#' controlFamily(betaFamily(phi = gammaPrec(1, 0.1), link = "probit"))
-#' @export
+# INLA `control.family` entry of a family: `control.link` (when the link differs from INLA's
+# default), `hyper` (hyperparameters with a prior) and the `control` entries of the family.
 controlFamily <- function(x) {
   if (!inherits(x, "mvremFamily"))
     stop("`x` must be a family object, see ?families.", call. = FALSE)
@@ -527,4 +521,16 @@ linkLatex <- function(link, x) {
     probit = paste0("\\Phi^{-1}", arg),
     paste0("\\operatorname{", escapeLatex(link), "}", arg)
   )
+}
+
+# Warn when a user `hyper` replaces the distribution set by `prior`; what =
+# description of the block / family.
+warnHyperOverride <- function(fromPrior, user, what) {
+  if (is.null(fromPrior) || !is.list(user)) return(invisible())
+  over <- names(fromPrior)[vapply(names(fromPrior), function(h)
+    is.list(user[[h]]) && any(c("prior", "param") %in% names(user[[h]])), NA)]
+  if (length(over))
+    warning("`hyper` overrides the `prior` of ", what, " (",
+            paste(over, collapse = ", "), ").", call. = FALSE)
+  invisible()
 }

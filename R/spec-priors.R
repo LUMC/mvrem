@@ -364,6 +364,9 @@ dataPriorWhat <- function(p, blk)
 # one warning; what = description of the block, prior / alt = the prior
 # constructor and the alternative named in the error for other families.
 lme4BlockFit <- function(p, data, what, prior, alt) {
+  if (!requireNamespace("lme4", quietly = TRUE))
+    stop(prior, " estimates its scale with lme4, which is not installed: install.packages(\"lme4\"), ",
+         "or give ", alt, " for ", what, ".", call. = FALSE)
   fam <- formulaFamily(p)
   kind <- fam$kind
   f <- p$lme4Formula
@@ -374,7 +377,9 @@ lme4BlockFit <- function(p, data, what, prior, alt) {
     lognormal = lhs <- call("log", lhs),
     binomial = {
       if (!is.null(p$aux$trials)) lhs <- call("cbind", lhs, call("-", p$aux$trials, lhs))
-      gl <- stats::binomial(link = if (is.null(fam$link)) "logit" else fam$link)
+      # a plain variable: binomial() reads its argument's expression (substitute()) before its value
+      link <- if (is.null(fam$link)) "logit" else fam$link
+      gl <- stats::binomial(link = link)
     },
     poisson = {
       if (!is.null(p$aux$exposure)) f[[3L]] <- call("+", f[[3L]], call("offset", call("log", p$aux$exposure)))
@@ -582,18 +587,6 @@ dataPriorLatex <- function(prior, tau, sd, suffix, several) {
                         times(r$halfNormalScale), "\\right)^{-2}\\right)^{-1}\\right)", suffix),
     halfCauchy = paste0(sd, " &\\sim ", priorDistSymbol("priorHalfCauchy"), "\\left(0, ",
                         times(r$halfCauchyScale), "\\right)", suffix))
-}
-
-# Number with `digits` significant digits; 5e-05 -> 5 \cdot 10^{-5}.
-numLatex <- function(x, digits = 3) {
-  s <- numText(x, digits)
-  s <- trimws(s)
-  if (grepl("e", s)) {
-    parts <- strsplit(s, "e", fixed = TRUE)[[1L]]
-    s <- paste0(if (parts[1L] != "1") paste0(parts[1L], " \\cdot "), "10^{",
-                as.integer(parts[2L]), "}")
-  }
-  s
 }
 
 matrixLatex <- function(s, k) {

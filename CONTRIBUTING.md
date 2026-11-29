@@ -255,12 +255,12 @@ Edit the files in RStudio as you would edit any R script. Where things are:
 
 | Folder / file | Contains |
 |---|---|
-| `R/` | the code of the package, one file per topic (`families.R`, `priors.R`, `plot.R`, ...) |
+| `R/` | the code of the package, one file per topic; the prefix is the layer: `util-` helpers, `spec-` formulae / families / priors, `data-`, `build-` (the INLA formula), `fit-`, `res-` (results), `viz-` (plots, LaTeX). A file may use its own layer and the layers below, never one above (`tests/testthat/test-layers.R` checks it) |
 | `tests/testthat/` | the tests, one file per topic (`test-families-priors.R`, `test-fit.R`, ...) |
 | `man/` | help pages: **generated**, do not edit by hand (see below) |
 | `tools/` | simulation scripts used to check the statistical behaviour, the CI scripts (`ci/`) |
 | `vignettes/` | the vignette "Getting started with mvrem" (also the web page of the package) and the KaTeX copy it and the LaTeX tests use (`katex/`) |
-| `CLAUDE.md` | a detailed technical description of the package's design and decisions |
+| `CLAUDE.md`, `notes/implementation.md` | the development rules, and a detailed technical description of the package's design and decisions |
 
 While working, after each change of the code:
 
@@ -329,7 +329,7 @@ fix" and "the test", or one for both.
 ```sh
 git status                      # which files changed
 git diff                        # what changed in them
-git add R/families.R tests/testthat/test-families-priors.R
+git add R/spec-families.R tests/testthat/test-families-priors.R
 git commit -m "betaFamily(): check that the response lies in (0, 1)"
 ```
 
@@ -381,8 +381,7 @@ request** (arrow next to the button) instead.
   (roxygen `@examples`) or a description in the pull request is very welcome; the maintainers
   add it to the worked examples.
 - **Statistical evidence** for anything that changes estimates: a simulation with known true
-  values (several seeds), as done for the existing priors (see `tools/simDataPriors.R` and the
-  "Evidence" notes in `CLAUDE.md`). Report bias and interval coverage, and the settings.
+  values (several seeds), as done for the existing priors (see `tools/simDataPriors.R`). Report bias and interval coverage, and the settings.
 - **Code style**: follow the code around your change. Names are in `camelCase`
   (`fittedValues`, not `fitted_values`); indent with two spaces; keep functions short. Error
   messages say what is wrong and what to do (`"... Use na.action = na.omit to drop such rows."`).

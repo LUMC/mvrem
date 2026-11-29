@@ -18,11 +18,12 @@
 #'   (or variances) of the random effects and the residuals, one panel per
 #'   random-effect block, and of the correlations of the blocks with several
 #'   effects (one more panel).
-#' * `plotFixedEffects()`: posterior mean and 95% interval of the fixed effects,
-#'   one panel per response (`type = "forest"`), or their posterior densities,
-#'   one curve per term (`type = "density"`).
-#' * `plotAssociations()`: the same for the association coefficients
-#'   \eqn{\gamma} of the `scaled()` terms.
+#' * `plotEstimates()`: posterior mean and 95% interval (`type = "forest"`) or
+#'   posterior density (`type = "density"`) of the parameters of
+#'   [estimatesTable()]: one panel per response and kind of parameter (fixed
+#'   effects, associations \eqn{\gamma}, standard deviations of the random
+#'   effects and the residuals, correlations, family parameters); `which`
+#'   selects the kinds.
 #'
 #' By default each returns an HTML widget (when htmlwidgets is installed; see
 #' [htmlPlot()]): the subject, term or curve under the mouse is identified and
@@ -33,8 +34,11 @@
 #' @param order `"none"` (default, data order) or `"mean"` (subjects sorted by
 #'   posterior mean).
 #' @param type `plotRandomEffects()`: `"caterpillar"` (default) or `"pairs"`;
-#'   `plotFixedEffects()` / `plotAssociations()`: `"forest"` (default) or
-#'   `"density"` (see above).
+#'   `plotEstimates()`: `"forest"` (default) or `"density"` (see above).
+#' @param which `plotEstimates()`: the kinds of parameters to show, any of
+#'   `"fixed"`, `"association"`, `"sd"` (random-effect SDs), `"correlation"`,
+#'   `"residual"` (residual SDs), `"family"`, `"other"` (the `type` column of
+#'   [estimatesTable()]); default: all the model has.
 #' @param ncol Number of panel columns (default: automatic).
 #' @param interactive `NULL` (default): an HTML widget with mouse-over
 #'   identification if the htmlwidgets package is installed, else base graphics;
@@ -50,9 +54,9 @@
 #' plotRandomEffects(m, "x1", type = "pairs")
 #' plotRandomEffects(m, "x1", interactive = FALSE)   # base graphics
 #' plotVarianceComponents(m)
-#' plotFixedEffects(m)
-#' plotFixedEffects(m, type = "density")
-#' plotAssociations(m)
+#' plotEstimates(m)                                       # all parameters
+#' plotEstimates(m, which = c("fixed", "association"))    # the coefficients only
+#' plotEstimates(m, type = "density", which = "sd")
 #' }
 #' @name plotResults
 NULL
@@ -285,9 +289,9 @@ forestPlot <- function(tab, labels, main, ylab = "") {
   graphics::points(tab$mean, seq_len(n), pch = 16, cex = if (labelled) 1 else 0.45, col = plotColors$accent)
 }
 
-# The forest / density / interval-widget rendering shared by plotFixedEffects() and
-# plotAssociations(): `groups` = one entry per panel, list(title, tab (mean, q0.025, q0.975),
-# labels, ids (for the widget), marginals (named list of densities, for type "density")).
+# The forest / density / interval-widget rendering of plotEstimates(): `groups` = one entry per
+# panel, list(title, xlab, tab (mean, q0.025, q0.975), labels, ids (for the widget), marginals
+# (list of densities, for type "density")).
 intervalPlot <- function(groups, type, ncol, interactive, x) {
   if (type == "density") {
     ps <- lapply(groups, function(g)
@@ -304,41 +308,42 @@ intervalPlot <- function(groups, type, ncol, interactive, x) {
   invisible(x)
 }
 
-#' @rdname plotResults
-#' @export
-plotFixedEffects <- function(x, ...) UseMethod("plotFixedEffects")
-#' @rdname plotResults
-#' @export
-plotFixedEffects.mvremModel <- function(x, response = NULL, type = c("forest", "density"), ncol = NULL,
-                                        interactive = NULL, ...) {
-  type <- match.arg(type)
-  interactive <- useInteractive(interactive)
-  fe <- fixedEffects(x)
-  fe <- fe[fe$response %in% selectResponses(x, response), , drop = FALSE]
-  groups <- lapply(orderResponses(x, fe$response), function(r) {
-    d <- fe[fe$response == r, ]
-    cols <- x$inla$fixed[[r]]$columns          # INLA names -> terms, parallel to the rows of d
-    list(title = paste0(r, ": fixed effects"), xlab = "coefficient", tab = d, labels = d$term,
-         ids = paste(r, d$term), marginals = x$fit$marginals.fixed[names(cols)])
-  })
-  intervalPlot(groups, type, ncol, interactive, x)
-}
+# The panels of plotEstimates(): kinds of parameters (the `type`s of estimatesTable() shown
+# together) with their panel title and axis label.
+estimatePanels <- list(
+  fixed = list(types = "fixed", title = "fixed effects", xlab = "coefficient"),
+  association = list(types = "association", title = "associations (gamma)", xlab = "gamma"),
+  sd = list(types = c("sd", "residual"), title = "standard deviations", xlab = "standard deviation"),
+  correlation = list(types = "correlation", title = "correlations", xlab = "correlation"),
+  family = list(types = "family", title = "family parameters", xlab = "value"),
+  other = list(types = "other", title = "other hyperparameters", xlab = "value"))
 
 #' @rdname plotResults
 #' @export
-plotAssociations <- function(x, ...) UseMethod("plotAssociations")
+plotEstimates <- function(x, ...) UseMethod("plotEstimates")
 #' @rdname plotResults
 #' @export
-plotAssociations.mvremModel <- function(x, response = NULL, type = c("forest", "density"),
-                                        interactive = NULL, ...) {
+plotEstimates.mvremModel <- function(x, response = NULL, type = c("forest", "density"), which = NULL,
+                                     ncol = NULL, interactive = NULL, ...) {
   type <- match.arg(type)
   interactive <- useInteractive(interactive)
-  a <- associations(x)
-  nm <- associationRows(x)$.inla               # parallel to the rows of associations()
-  keep <- a$outcome %in% selectResponses(x, response)
-  if (!any(keep)) stop("No association for the response(s) given.", call. = FALSE)
-  a <- a[keep, , drop = FALSE]; nm <- nm[keep]
-  lab <- linkLabel(a$longitudinal, a$outcome)
-  intervalPlot(list(list(title = "associations (gamma)", xlab = "gamma", tab = a, labels = lab, ids = lab,
-                         marginals = x$fit$marginals.hyperpar[nm])), type, 1L, interactive, x)
+  tab <- estimateRows(x, response, marginals = type == "density")
+  if (!is.null(which)) {
+    bad <- setdiff(which, estimateTypes)
+    if (!is.character(which) || length(bad))
+      stop("`which` must name kinds of parameters: ", paste0('"', estimateTypes, '"', collapse = ", "),
+           if (length(bad)) paste0(" (found ", paste(bad, collapse = ", "), ")"), ".", call. = FALSE)
+    tab <- tab[tab$type %in% which, , drop = FALSE]
+  }
+  if (!nrow(tab)) stop("No estimates of the kinds and responses given.", call. = FALSE)
+  groups <- list()
+  for (r in unique(tab$response)) for (k in names(estimatePanels)) {
+    pn <- estimatePanels[[k]]
+    d <- tab[tab$response == r & tab$type %in% pn$types, , drop = FALSE]
+    if (!nrow(d)) next
+    groups[[length(groups) + 1L]] <- list(
+      title = if (nzchar(r)) paste0(r, ": ", pn$title) else pn$title, xlab = pn$xlab, tab = d,
+      labels = d$parameter, ids = paste(r, d$parameter), marginals = d$.marginal)
+  }
+  intervalPlot(groups, type, ncol, interactive, x)
 }

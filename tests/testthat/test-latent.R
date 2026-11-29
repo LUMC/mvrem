@@ -16,9 +16,8 @@ test_that("collectFormulas(): latent(name) on the left makes a latent equation, 
   # the default options
   expect_s3_class(fc$latent$eta$spec, "mvremLatentSpec")
   expect_true(fc$latent$eta$spec$center)
-  # pair style: a latent formula may be in either list
-  fp <- collectFormulas(formOut = list(z ~ 1 + scaled(eta), latent(eta) ~ 1 + scaled(x1)),
-                        formLong = list(x1 ~ 1 + (1 | id)))
+  # the role comes from the left-hand side, in any position
+  fp <- collectFormulas(list(z ~ 1 + scaled(eta), latent(eta) ~ 1 + scaled(x1), x1 ~ 1 + (1 | id)))
   expect_named(fp$latent, "eta")
   expect_equal(fp$order, c("z", "eta", "x1"))
   # models without latent equations are unchanged
@@ -57,8 +56,8 @@ test_that("collectFormulas(): errors of latent equations", {
   expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) | weights(w) ~ 1 + scaled(x), x ~ 1)),
                "has no observations.*weights\\(\\)")
   expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x), x ~ 1),
-                               familyOut = list(eta = latentSpec())),
-               "`familyOut` names the latent equation")
+                               family = list(eta = gaussianFamily())),
+               "'eta' is a latent equation .* must be latentSpec")
   expect_error(latentSpec(logPrec = "a"), "`logPrec` must be NULL or one finite number")
   expect_error(latentSpec(center = NA), "center")
 })
@@ -124,8 +123,8 @@ test_that("buildInlaFormula(): a subject without marker data gets marker labels 
   expect_true("x2|1|P60" %in% inl$levels$x2_1_id)
 })
 
-test_that("buildInlaFormula(): latentSpec(logPrec, centerTargets) and jsm(zeroLogPrec)", {
-  m <- jsm(ltForms(), data = ltData(), fit = FALSE, zeroLogPrec = -8,
+test_that("buildInlaFormula(): latentSpec(logPrec, centerTargets) and jsm(control = list(zeroLogPrec))", {
+  m <- jsm(ltForms(), data = ltData(), fit = FALSE, control = list(zeroLogPrec = -8),
            family = list(eta = latentSpec(center = FALSE, centerTargets = TRUE, logPrec = -15)))
   inl <- m$inla
   expect_equal(inl$zeroLogPrec, -8)
@@ -136,15 +135,21 @@ test_that("buildInlaFormula(): latentSpec(logPrec, centerTargets) and jsm(zeroLo
   expect_equal(eval(z$hyper)$prec$initial, -15)
   # a marker field towards an outcome takes the model's value
   m2 <- jsm(list(y ~ scaled(eta) + scaled(x2), latent(eta) ~ 1 + scaled(x1), x1 ~ t + (1 | id),
-                 x2 ~ t + (1 | id)), data = ltData(), fit = FALSE, zeroLogPrec = -8)
+                 x2 ~ t + (1 | id)), data = ltData(), fit = FALSE, control = list(zeroLogPrec = -8))
   expect_equal(eval(as.list(m2$inla$zero$x2_y$term)$hyper)$prec$initial, -8)
   expect_null(as.list(m2$inla$zero$x2_y$term)$constr)
-  # update() keeps it, also when it came from options(mvrem.zeroLogPrec)
-  expect_equal(update(m2, fit = FALSE)$inla$zeroLogPrec, -8)
+  # update() keeps it when it rebuilds, also when it came from options(mvrem.zeroLogPrec)
+  expect_equal(update(m2, time = "t")$inla$zeroLogPrec, -8)
   m3 <- withr::with_options(list(mvrem.zeroLogPrec = -9),
                             jsm(ltForms(), data = ltData(), fit = FALSE))
-  expect_equal(m3$call$zeroLogPrec, -9)
-  expect_error(jsm(ltForms(), data = ltData(), fit = FALSE, zeroLogPrec = NA), "`zeroLogPrec` must be one finite")
+  expect_equal(m3$call$control, list(zeroLogPrec = -9))
+  expect_equal(update(m3, time = "t")$inla$zeroLogPrec, -9)
+  m4 <- withr::with_options(list(mvrem.zeroLogPrec = -9),
+                            jsm(ltForms(), data = ltData(), fit = FALSE, control = list(naming = namingScheme())))
+  expect_equal(eval(m4$call$control)$zeroLogPrec, -9)
+  expect_named(eval(m4$call$control), c("naming", "zeroLogPrec"))
+  expect_error(jsm(ltForms(), data = ltData(), fit = FALSE, control = list(zeroLogPrec = NA)),
+               "`zeroLogPrec` must be one finite")
 })
 
 test_that("buildInlaFormula(): a latent random effect cannot take a data-scaled prior", {

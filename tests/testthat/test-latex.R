@@ -1,5 +1,5 @@
-# Tests of R/latex.R (latexEquation() and its helpers) and of the LaTeX helpers of
-# R/priors.R (priorLatex(), coefPriorLatex(), numLatex(), matrixLatex()). Helpers in
+# Tests of R/viz-latex.R (latexEquation() and its helpers) and of the LaTeX helpers of
+# R/spec-priors.R (priorLatex(), coefPriorLatex(), numLatex(), matrixLatex()). Helpers in
 # helper-latex.R. The LaTeX of the families and of the priors is covered here (not in
 # test-families.R / test-priors.R).
 
@@ -237,6 +237,7 @@ test_that("matrixLatex(): identity, scaled identity and pmatrix", {
 })
 
 test_that("latexEquation(): wishartPrec(scale = 'data') is symbolic without data, the lme4 matrix with data", {
+  skip_if_not_installed("lme4")
   f <- fxForms("beta")
   f$long$x1$re[[1]]$prior <- wishartPrec(scale = "data")
   dat <- prepareData(f, fxData()$long)
@@ -283,7 +284,7 @@ test_that("latexEquation(): the gamma prior line follows the outcome's distribut
   expect_match(l[iBeta + 1L], r"(\gamma_{y,x_{1}} &\sim \mathcal{N}\left(1, \left(0.25\right)^{-1}\right))", fixed = TRUE)
   expect_false(any(grepl(r"(\gamma_{y,x_{2}} &\sim)", l, fixed = TRUE)))
   # in a whole model: after the outcome's family line, before the u lines
-  f <- collectFormulas(y ~ t + scaled(x, prior = normalCoef(0, 1)), x ~ t + (1 | id), family = list(y = betaFamily()))
+  f <- collectFormulas(c(y ~ t + scaled(x, prior = normalCoef(0, 1)), x ~ t + (1 | id)), family = list(y = betaFamily()))
   l <- texLines(latexEquation(f))
   iPrior <- grep(r"(\gamma_{y,x} &\sim)", l, fixed = TRUE)
   expect_equal(iPrior, grep("Beta", l, fixed = TRUE) + 1L)
@@ -483,7 +484,7 @@ test_that("latexEquation(): an outcome uses u at its own values; factor covariat
 
 test_that("latexEquation(): u is indexed by the long groups and covariates; factors expand with data", {
   # site (A / B, a character column) is the factor-like covariate: fxSmallData()'s g is collinear with t
-  f <- collectFormulas(y ~ 1 + scaled(x), x ~ t + site + (1 | id))
+  f <- collectFormulas(c(y ~ 1 + scaled(x), x ~ t + site + (1 | id)))
   dat <- prepareData(f, fxSmallData())
   l <- texLines(latexEquation(f, dat))
   z <- texLine(l, "0 &=")
@@ -493,7 +494,7 @@ test_that("latexEquation(): u is indexed by the long groups and covariates; fact
   # without data the factor is one term
   expect_match(texLine(texLines(latexEquation(f)), "0 &="), r"(\beta^{(x)}_{2}\, \mathit{site} + b)", fixed = TRUE)
   # a long formula without random effects: u indexed by its covariates only
-  f0 <- collectFormulas(y ~ t + scaled(x), x ~ t)
+  f0 <- collectFormulas(c(y ~ t + scaled(x), x ~ t))
   l0 <- texLines(latexEquation(f0))
   expect_match(texLine(l0, "0 &="), r"(- u^{(x \to y)}_{t}, \quad \left(t\right) \in \mathcal{D}_{y})", fixed = TRUE)
   expect_match(texLine(l0, "y_{i} &="), r"(\gamma_{y,x}\,u^{(x \to y)}_{t_{i}})", fixed = TRUE)
@@ -526,8 +527,7 @@ test_that("latexEquation(): a survival outcome in a whole model with data", {
 })
 
 test_that("latexEquation(): two survival outcomes (Weibull, exponential) linked to one marker", {
-  f <- collectFormulas(list(time | event(status) ~ 1 + scaled(x1), w | event(ev) ~ 1 + scaled(x1)),
-                       list(x1 ~ t + (1 | id)),
+  f <- collectFormulas(list(time | event(status) ~ 1 + scaled(x1), w | event(ev) ~ 1 + scaled(x1), x1 ~ t + (1 | id)),
                        family = list(time = weibullSurvFamily(), w = exponentialSurvFamily()))
   l <- texLines(latexEquation(f))
   expect_match(texLine(l, "Weibull"), r"(\mathit{time}_{i} &\sim \mathrm{Weibull}\left(\alpha^{(\mathit{time})}, \lambda^{(\mathit{time})}_{i}\right))", fixed = TRUE)
@@ -784,9 +784,9 @@ test_that("effectLabel(): the intercept is labelled by namingScheme(interceptLab
   expect_equal(effectLabel(c("(Intercept)", "t", "gb"), namingScheme()), c("(Intercept)", "t", "gb"))
   expect_equal(effectLabel(c("(Intercept)", "t"), namingScheme(interceptLabel = "intercept")), c("intercept", "t"))
   expect_equal(namingScheme()$interceptLabel, "(Intercept)")
-  # jsm(naming = ) stores the scheme in the model (no fit needed)
+  # jsm(control = list(naming = )) stores the scheme in the model (no fit needed)
   s <- fxSpec("beta")
-  m <- suppressMessages(do.call(jsm, c(s, list(fit = FALSE, naming = namingScheme(interceptLabel = "intercept")))))
+  m <- suppressMessages(do.call(jsm, c(fxArgs(s), list(fit = FALSE, control = list(naming = namingScheme(interceptLabel = "intercept"))))))
   expect_equal(m$inla$naming$interceptLabel, "intercept")
   expect_equal(fxModel("beta", fit = FALSE)$inla$naming$interceptLabel, "(Intercept)")
 })
@@ -1008,13 +1008,13 @@ test_that("latexEquation(): equations of unfitted models and special names are v
   texs <- list()
   for (nm in c("beta", "multi", "surv", "priors")) texs[[nm]] <- latexEquation(fxModel(nm, fit = FALSE))
   texs$names <- latexEquation(parseJsmFormula(my.var_2 ~ x_a + a.b + z9 + B12 + (1 | site:my_id), part = "long"))
-  fg <- collectFormulas(y ~ 1 + scaled(x), x ~ t + site + (1 | id))
+  fg <- collectFormulas(c(y ~ 1 + scaled(x), x ~ t + site + (1 | id)))
   texs$factorZero <- latexEquation(fg, prepareData(fg, fxSmallData()))
   texs$factorZeroNoData <- latexEquation(fg)
   texs$wishart3 <- latexEquation(parseJsmFormula(y ~ t + re(1 + t + I(t^2) | id, prior = wishartPrec()), part = "long"))
   texs$uncorrelated <- latexEquation(parseJsmFormula(y ~ t + re(1 + t || id, prior = halfCauchySd(2)), part = "long"))
   texs$survivalPair <- latexEquation(collectFormulas(
-    list(time | event(status) ~ 1 + scaled(x1), w | event(ev) ~ 1 + scaled(x1)), list(x1 ~ t + (1 | id)),
+    list(time | event(status) ~ 1 + scaled(x1), w | event(ev) ~ 1 + scaled(x1), x1 ~ t + (1 | id)),
     family = list(time = weibullSurvFamily(), w = exponentialSurvFamily())))
   texs$families <- famTex(cnt | exposure(pt) ~ t + I(t^2), zeroInflatedNegBinomialFamily(0, size = gammaPrec(2, 0.5)))
   out <- katexCheck(texs)

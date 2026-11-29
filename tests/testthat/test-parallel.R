@@ -106,7 +106,7 @@ test_that("inlaArgumentList(): threads reach num.threads as given or resolved", 
 })
 
 test_that("jsmApply(): results in order with names, budget divided, errors name the element", {
-  withr::local_options(mvrem.cores = NULL)
+  withr::local_options(mvrem.cores = NULL, mvrem.threads = NULL)   # (setup-threads.R sets 1)
   res <- jsmApply(list(a = 1, b = 2, c = 3), function(v, k) v * k, k = 10, cores = 3,
                   backend = "fork")
   expect_equal(res, list(a = 10, b = 20, c = 30))

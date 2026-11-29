@@ -1,11 +1,11 @@
 # Extended tests of fitted models: jsm() arguments, the accessors of an
-# mvremModel, refit() / update(), the result tables (fixed effects, hyperparameters,
+# mvremModel, update(), the result tables (fixed effects, hyperparameters,
 # associations, random effects, variance components, fitted values, residuals,
 # criteria, estimates table) and predict(). Fixtures: helper-fixtures.R; helpers:
 # helper-fit.R.
 #
 # INLA runs of this file beyond the fixtures (4 fits + the cached predict()):
-# refit() with a failing option (fails in INLA's argument checks), refit() with dic
+# update() with a failing option (fails in INLA's argument checks), update() with dic
 # only, update() with criteria given through inlaOptions. Everything else reads the
 # fixtures or mocks runInla() (mockInlaRun()).
 
@@ -20,8 +20,8 @@ test_that("jsm(fit = FALSE): all components, empty options, no fit", {
   expect_null(m$fit)
   expect_null(m$inlaError)
   expect_null(inlaFit(m))
-  # the helper builds unfitted fixtures with criteria = FALSE, so inlaOptions is empty
-  expect_equal(m$options, list(verbose = FALSE, threads = NULL, inlaOptions = list()))
+  # the helper builds unfitted fixtures without `keep`, so inlaOptions and keep are empty
+  expect_equal(m$options, list(verbose = FALSE, threads = NULL, inlaOptions = list(), keep = character()))
 })
 
 test_that("jsm(): the construction accessors return the components", {
@@ -56,7 +56,7 @@ test_that("print() of an unfitted model lists equations, links, observations and
   expect_match(out, "x1 \\(gaussian\\), x2 \\(poisson\\)", all = FALSE)
   expect_match(out, "k <- x1, x2; cnt <- x2", all = FALSE)
   expect_match(out, paste0("x1: ", fxCounts()$rows, ", x2: ", fxCounts()$rows), all = FALSE)
-  expect_match(out, "Not fitted \\(use refit", all = FALSE)
+  expect_match(out, "Not fitted \\(use update\\(x, fit = TRUE\\)", all = FALSE)
   expect_false(any(grepl("INLA failed", out)))
 })
 
@@ -67,7 +67,7 @@ test_that("every result accessor of an unfitted model asks for a fit", {
               varianceComponents = varianceComponents, fittedValues = fittedValues,
               residuals = residuals, modelFit = modelFit, estimatesTable = estimatesTable,
               summary = summary, coef = coef)
-  for (f in names(fns)) expect_error(fns[[f]](m), "not fitted.*refit\\(\\)", info = f)
+  for (f in names(fns)) expect_error(fns[[f]](m), "not fitted.*update\\(x, fit = TRUE\\)", info = f)
   expect_error(predict(m, data.frame(id = "S01", t = 1)), "not fitted")
   # the construction accessors work
   expect_s3_class(inlaFormula(m), "formula")
@@ -75,30 +75,118 @@ test_that("every result accessor of an unfitted model asks for a fit", {
   expect_type(inlaArguments(m), "list")
 })
 
-test_that("jsm(): dataOut / dataLong and familyOut follow prepareData() / collectFormulas()", {
+test_that("jsm(): `family` reaches collectFormulas(); the removed pair style is a clear error", {
   d <- fxSmallData()
-  m <- jsm(list(y ~ t + scaled(x)), list(x ~ t + (1 | id)), dataOut = d, dataLong = d,
-           familyOut = c(y = "t"), fit = FALSE)
+  m <- jsm(list(y ~ t + scaled(x), x ~ t + (1 | id)), data = d, family = c(y = "t"), fit = FALSE)
   expect_equal(modelFormulas(m)$out$y$family$family, "t")
   expect_equal(modelFormulas(m)$long$x$family$family, "gaussian")
-  expect_error(jsm(list(y ~ t + scaled(x)), list(x ~ t), dataOut = d, fit = FALSE),
-               "No data for the longitudinal")
-  expect_error(jsm(list(y ~ t), list(x ~ t), data = d, fit = FALSE), "No scaled\\(\\) term")
+  expect_error(jsm(list(y ~ t + scaled(x)), list(x ~ t + (1 | id)), d, fit = FALSE),
+               "the pair style .* was removed")
+  expect_error(jsm(list(y ~ t + scaled(x)), formLong = list(x ~ t), data = d, fit = FALSE), "unused argument")
+  expect_error(jsm(list(y ~ t, x ~ t), data = d, fit = FALSE), "have no scaled\\(\\) term")
 })
 
-test_that("jsm() options: threads, verbose and criteria reach the INLA arguments", {
+test_that("jsm(): a single longitudinal formula is a mixed model without outcomes or links", {
+  d <- fxGridData(30, 0:4, seed = 3)
+  b <- rnorm(30, 0, 0.5)
+  d$x <- 1 + 0.3 * d$t + b[match(d$id, unique(d$id))] + rnorm(nrow(d), 0, 0.3)
+  m0 <- jsm(x ~ t + (1 | id), data = d, fit = FALSE)
+  expect_length(modelFormulas(m0)$out, 0L)
+  expect_identical(modelResponses(m0), "x")
+  expect_length(inlaSpec(m0)$zero, 0L)
+  expect_length(inlaSpec(m0)$zeroResponses, 0L)
+  out <- capture.output(print(m0))
+  expect_match(out[1L], "Mixed model (mvrem; one longitudinal formula, no outcome)", fixed = TRUE)
+  expect_false(any(grepl("^Outcomes:|^Associations:", out)))
+  expect_false(grepl("\\gamma", format(latexEquation(m0)), fixed = TRUE))   # no association, no zero equation
+  skip_if_not_installed("INLA")
+  m <- jsm(x ~ t + (1 | id), data = d, keep = c("criteria", "samples"))
+  expect_false(is.null(inlaFit(m)))
+  fe <- fixedEffects(m)
+  expect_identical(fe$term, c("(Intercept)", "t"))
+  expect_equal(fe$mean, c(1, 0.3), tolerance = 0.3)
+  expect_identical(nrow(associations(m)), 0L)
+  expect_setequal(estimatesTable(m)$type, c("fixed", "sd", "residual"))
+  s <- capture.output(print(summary(m)))
+  expect_false(any(grepl("Associations", s)))
+  expect_false(any(grepl("associations\\(x\\)", capture.output(print(m)))))
+  expect_identical(modelFit(m)$response, c("x", "observations", "overall"))
+  nd <- data.frame(id = c("S01", "NEW"), t = c(5, 1))
+  ps <- predict(m, nd, seed = 1)
+  expect_identical(attr(ps, "method"), "sample")
+  pr <- predict(m, nd, method = "refit")
+  expect_equal(ps$mean, pr$mean, tolerance = 0.05)
+  withr::local_pdf(NULL)
+  expect_no_error(plotModel(m))
+  expect_no_error(plot(m, interactive = FALSE))
+  expect_no_error(plotEstimates(m, interactive = FALSE))
+})
+
+test_that("jsm(): scaled(x, at = list(t = 0)) links an outcome without time to the marker at baseline (T54)", {
+  skip_if_not_installed("INLA")
+  d <- fxGridData(80, 0:4, seed = 54)
+  i <- match(d$id, unique(d$id))
+  b0 <- rnorm(80, 0, 0.8)
+  b1 <- rnorm(80, 0, 0.3)
+  d$x <- 1 + 0.3 * d$t + b0[i] + b1[i] * d$t + rnorm(nrow(d), 0, 0.3)
+  dy <- data.frame(id = unique(d$id))
+  dy$y <- 0.5 + 0.8 * (1 + b0) + rnorm(80, 0, 0.3)
+  m <- jsm(list(y ~ 1 + scaled(x, at = list(t = 0)), x ~ t + (1 + t | id)), data = list(y = dy, x = d),
+           keep = "samples", threads = 1)
+  expect_equal(associations(m)$mean, 0.8, tolerance = 0.15)
+  fe <- fixedEffects(m)
+  expect_equal(fe$mean[fe$response == "y"], 0.5, tolerance = 0.3)
+  # predictions of the outcome need no time either
+  nd <- data.frame(id = c("S01", "S02"))
+  ps <- predict(m, list(y = nd), seed = 1)
+  pr <- predict(m, list(y = nd), method = "refit")
+  expect_equal(ps$mean, pr$mean, tolerance = 0.1)
+})
+
+test_that("jsm(): scaled(x, by = arm) estimates one association per level (T54)", {
+  skip_if_not_installed("INLA")
+  d <- fxGridData(120, 0:4, seed = 55)
+  i <- match(d$id, unique(d$id))
+  b0 <- rnorm(120, 0, 0.8)
+  d$x <- 1 + 0.3 * d$t + b0[i] + rnorm(nrow(d), 0, 0.3)
+  dy <- data.frame(id = unique(d$id), arm = rep(c("A", "B"), length.out = 120))
+  dy$y <- 0.5 + c(A = 0.4, B = 1.2)[dy$arm] * (1 + b0) + rnorm(120, 0, 0.3)
+  m <- jsm(list(y ~ 1 + arm + scaled(x, by = arm, at = list(t = 0)), x ~ t + (1 | id)),
+           data = list(y = dy, x = d), keep = "samples", threads = 1)
+  a <- associations(m)
+  expect_identical(a$by, c("arm = A", "arm = B"))
+  expect_equal(a$mean, c(0.4, 1.2), tolerance = 0.2)
+  e <- estimatesTable(m)
+  expect_identical(e$parameter[e$type == "association"], c("gamma (x -> y, arm = A)", "gamma (x -> y, arm = B)"))
+  nd <- data.frame(id = c("S001", "S002"), arm = c("A", "B"))
+  expect_equal(predict(m, list(y = nd), seed = 1)$mean, predict(m, list(y = nd), method = "refit")$mean,
+               tolerance = 0.05)
+  expect_error(predict(m, list(y = data.frame(id = "S001", arm = "C"))), "Unknown level")
+  withr::local_pdf(NULL)
+  expect_no_error(plotModel(m))
+  expect_no_error(plotEstimates(m, interactive = FALSE))
+  expect_no_error(latexEquation(m, annotate = "tooltip"))
+  expect_no_error(latexEquation(m, annotate = "inline"))
+})
+
+test_that("jsm() options: threads, verbose and keep reach the INLA arguments", {
   s <- fxSpec("beta")
   m <- fxBuild("beta",
-           threads = 2, verbose = TRUE, criteria = TRUE,
+           threads = 2, verbose = TRUE, keep = "criteria",
            inlaOptions = list(control.compute = list(dic = FALSE, config = TRUE)))
   a <- inlaArguments(m)
   expect_equal(a$num.threads, 2)
   expect_true(a$verbose)
-  # criteria = TRUE is merged UNDER the user's control.compute
+  # keep is merged UNDER the user's control.compute
   expect_equal(a$control.compute, list(dic = FALSE, waic = TRUE, cpo = TRUE, config = TRUE))
-  expect_equal(m$options$inlaOptions$control.compute$waic, TRUE)
-  m2 <- fxBuild("beta", criteria = TRUE)
+  expect_equal(m$options$keep, "criteria")
+  m2 <- fxBuild("beta", keep = "criteria")
   expect_equal(inlaArguments(m2)$control.compute, list(dic = TRUE, waic = TRUE, cpo = TRUE))
+  m4 <- fxBuild("beta", keep = c("samples", "criteria", "samples"))
+  expect_equal(m4$options$keep, c("samples", "criteria"))
+  expect_equal(inlaArguments(m4)$control.compute, list(config = TRUE, dic = TRUE, waic = TRUE, cpo = TRUE))
+  expect_error(fxBuild("beta", keep = "dic"), '`keep` must be a subset of "criteria", "samples"')
+  expect_error(fxBuild("beta", keep = TRUE), "`keep` must be a subset")
   m3 <- fxBuild("beta",
             inlaOptions = list(control.compute = list(dic = TRUE)))
   expect_equal(inlaArguments(m3)$control.compute, list(dic = TRUE))
@@ -114,7 +202,7 @@ test_that("jsm(inlaOptions = ): a named list; the arguments mvrem builds are ref
   expect_error(inlaArguments(build(list(Ntrials = 1, E = 2))), "must not set `Ntrials`, `E`")
   skip_if_not_installed("INLA")
   # with fit = TRUE the error comes before INLA runs (an error, not the "INLA failed" warning)
-  expect_error(jsm(s$formOut, s$formLong, data = s$data, inlaOptions = list(formula = y ~ 1)),
+  expect_error(jsm(c(s$out, s$long), data = s$data, inlaOptions = list(formula = y ~ 1)),
                "must not set `formula`")
 })
 
@@ -122,15 +210,15 @@ test_that("jsm(na.action = ): a function or its name; dropped rows are reported"
   s <- fxSpec("beta")
   d <- s$data
   d$t[c(3, 10)] <- NA
-  expect_error(jsm(s$formOut, s$formLong, data = d, fit = FALSE), "Missing values in `t`")
-  m1 <- jsm(s$formOut, s$formLong, data = d, family = s$family, na.action = stats::na.omit, fit = FALSE)
-  m2 <- jsm(s$formOut, s$formLong, data = d, family = s$family, na.action = "na.omit", fit = FALSE)
+  expect_error(jsm(c(s$out, s$long), data = d, fit = FALSE), "Missing values in `t`")
+  m1 <- jsm(c(s$out, s$long), data = d, family = s$family, na.action = stats::na.omit, fit = FALSE)
+  m2 <- jsm(c(s$out, s$long), data = d, family = s$family, na.action = "na.omit", fit = FALSE)
   expect_equal(nrow(modelData(m1)$out$y), nrow(d) - 2)
   expect_equal(nrow(modelData(m1)$long$x1), nrow(d) - 2)
   expect_equal(modelData(m1), modelData(m2))
   expect_match(capture.output(print(m1)), "rows dropped for missing values", all = FALSE)
   expect_match(capture.output(print(m1)), "y: 2, x1: 2", all = FALSE)
-  expect_error(jsm(s$formOut, s$formLong, data = d, na.action = stats::na.fail, fit = FALSE))
+  expect_error(jsm(c(s$out, s$long), data = d, na.action = stats::na.fail, fit = FALSE))
 })
 
 test_that("jsm(): rows with a missing response are kept and get the link of their likelihood", {
@@ -138,7 +226,7 @@ test_that("jsm(): rows with a missing response are kept and get the link of thei
   d <- s$data
   d$y[c(2, 7, 30)] <- NA
   d$x1[c(3, 11)] <- NA
-  m <- jsm(s$formOut, s$formLong, data = d, family = s$family, fit = FALSE)
+  m <- jsm(c(s$out, s$long), data = d, family = s$family, fit = FALSE)
   expect_equal(nrow(modelData(m)$out$y), nrow(d))
   eq <- dataSummary(m)$equations
   expect_equal(eq$complete[eq$response == "y"], nrow(d) - 3)
@@ -154,11 +242,11 @@ test_that("jsm(): rows with a missing response are kept and get the link of thei
   expect_true(all(is.na(a$data$MX[which(st$.block == "y: observations")[c(2, 7, 30)], "y_y"])))
 })
 
-test_that("jsm(naming = ) and options(mvrem.naming) rename the INLA objects", {
+test_that("jsm(control = list(naming = )) and options(mvrem.naming) rename the INLA objects", {
   s <- fxSpec("beta")
   nm <- namingScheme(responseObject = "YY", reIndex = "re_{resp}_{term}_{group}",
                      scaledIndex = "sc_{out}_{long}")
-  m <- jsm(s$formOut, s$formLong, data = s$data, family = s$family, naming = nm, fit = FALSE)
+  m <- jsm(c(s$out, s$long), data = s$data, family = s$family, control = list(naming = nm), fit = FALSE)
   a <- inlaArguments(m)
   expect_true("YY" %in% names(a$data))
   expect_false("MX" %in% names(a$data))
@@ -170,13 +258,13 @@ test_that("jsm(naming = ) and options(mvrem.naming) rename the INLA objects", {
   expect_equal(deparse(inlaFormula(m2)), deparse(inlaFormula(m)))
 })
 
-test_that("jsm(naming = ): a custom scheme builds the same model structure", {
+test_that("jsm(control = list(naming = )): a custom scheme builds the same model structure", {
   ref <- fxModel("beta", fit = FALSE)
   s <- fxSpec("beta")
   nm <- namingScheme(responseObject = "YY", reIndex = "re_{resp}_{term}_{group}",
                      reLevels = "lv_{resp}_{terms}_{group}", zeroIndex = "z_{long}_{out}",
                      scaledIndex = "sc_{out}_{long}", fixed = "b_{resp}_{term}")
-  m <- jsm(s$formOut, s$formLong, data = s$data, family = s$family, naming = nm, fit = FALSE)
+  m <- jsm(c(s$out, s$long), data = s$data, family = s$family, control = list(naming = nm), fit = FALSE)
   expect_equal(unname(inlaSpec(m)$families), unname(inlaSpec(ref)$families))
   expect_equal(names(inlaSpec(m)$families), c("y_y", "x1_x1", "x1_x1_0eq"))   # response templates kept
   expect_equal(dim(inlaData(m)), dim(inlaData(ref)))
@@ -194,11 +282,10 @@ test_that("effectLabel(): the intercept gets naming$interceptLabel, other effect
   expect_equal(namingScheme()$interceptLabel, "(Intercept)")
 })
 
-test_that("jsm(naming = namingScheme(interceptLabel = )) is stored and renames no INLA object", {
+test_that("jsm(control = list(naming = namingScheme(interceptLabel = ))) is stored and renames no INLA object", {
   ref <- fxModel("beta", fit = FALSE)
   s <- fxSpec("beta")
-  m <- fxBuild("beta",
-           naming = namingScheme(interceptLabel = "b0"))
+  m <- fxBuild("beta", control = list(naming = namingScheme(interceptLabel = "b0")))
   expect_equal(inlaSpec(m)$naming$interceptLabel, "b0")
   expect_equal(inlaSpec(ref)$naming$interceptLabel, "(Intercept)")
   expect_equal(deparse(inlaFormula(m)), deparse(inlaFormula(ref)))
@@ -210,8 +297,8 @@ test_that("jsm() without INLA gives a clear error unless fit = FALSE", {
   local_mocked_bindings(hasInla = function() FALSE)
   s <- fxSpec("beta")
   expect_s3_class(fxBuild("beta"), "jsm")
-  expect_error(jsm(s$formOut, s$formLong, data = s$data, family = s$family), "INLA package is required")
-  expect_error(refit(fxModel("beta", fit = FALSE)), "INLA package is required")
+  expect_error(jsm(c(s$out, s$long), data = s$data, family = s$family), "INLA package is required")
+  expect_error(update(fxModel("beta", fit = FALSE), fit = TRUE), "INLA package is required")
 })
 
 # ---------------------------------------------------------------------------
@@ -247,6 +334,7 @@ test_that("inlaData(n = 0) gives an empty stack with the columns and block level
 })
 
 test_that("inlaArguments(): one likelihood per response and zero equation, aligned rows", {
+  withr::local_options(mvrem.threads = NULL)   # setup-threads.R sets 1
   m <- fxModel("multi", fit = FALSE)
   a <- inlaArguments(m)
   expect_named(a, c("formula", "family", "data", "control.family", "control.predictor", "Ntrials", "E",
@@ -306,10 +394,11 @@ test_that("inlaArguments() are the arguments INLA received for the fit", {
   expect_equal(received$E, a$E)
   expect_equal(received$control.predictor$link, a$control.predictor$link)
   expect_equal(deparse(received$formula), deparse(a$formula))
-  # the fixture is fitted with criteria = TRUE (helper): merged into control.compute
+  # the fixture is fitted with keep = "criteria" (helper): merged into control.compute
   expect_equal(a$control.compute, list(dic = TRUE, waic = TRUE, cpo = TRUE))
   expect_equal(received$control.compute[c("dic", "waic", "cpo")], a$control.compute)
-  expect_equal(m$options$inlaOptions, list(control.compute = a$control.compute))
+  expect_equal(m$options$inlaOptions, list())
+  expect_equal(m$options$keep, "criteria")
 })
 
 test_that("print() of a fitted model says so", {
@@ -321,14 +410,14 @@ test_that("print() of a fitted model says so", {
 })
 
 # ---------------------------------------------------------------------------
-# refit(), update(), INLA failure
+# update(), INLA failure
 
-test_that("refit(): a failure keeps the options and the error; the model stays usable", {
+test_that("update() of the run only: a failure keeps the options and the error; the model stays usable", {
   skip_if_not_installed("INLA")
   m <- fxModel("beta")
   bad <- list(control.inla = list(strategy = "no-such-strategy"))   # rejected by INLA's argument checks
   r <- NULL
-  suppressMessages(expect_warning(r <- refit(m, inlaOptions = bad), "^INLA failed: "))
+  suppressMessages(expect_warning(r <- update(m, inlaOptions = bad), "^INLA failed: "))
   expect_null(inlaFit(r))
   expect_s3_class(r$inlaError, "error")
   expect_equal(r$options$inlaOptions, bad)
@@ -339,30 +428,49 @@ test_that("refit(): a failure keeps the options and the error; the model stays u
   expect_equal(modelData(r), modelData(m))
 })
 
-test_that("refit() with other options fits again and replaces the options; dic only", {
+test_that("update() of the run only fits again and replaces the options; dic only", {
   skip_if_not_installed("INLA")
   m <- fxModel("beta")
-  r2 <- suppressMessages(refit(m, inlaOptions = list(control.compute = list(dic = TRUE)), threads = 1))
+  r2 <- suppressMessages(update(m, keep = character(), inlaOptions = list(control.compute = list(dic = TRUE)),
+                                threads = 1))
   skip_if(is.null(inlaFit(r2)), "INLA fit failed")
   expect_null(r2$inlaError)
   expect_equal(r2$options, list(verbose = FALSE, threads = 1,
-                                inlaOptions = list(control.compute = list(dic = TRUE))))
+                                inlaOptions = list(control.compute = list(dic = TRUE)), keep = character()))
+  expect_equal(r2$call$threads, 1)
   expect_false(is.null(inlaFit(r2)$dic))
   expect_null(inlaFit(r2)$waic)
   # criteria incomplete: modelFit() explains how to get them
-  expect_error(modelFit(r2), "without model criteria.*criteria = TRUE")
+  expect_error(modelFit(r2), 'without model criteria.*keep = "criteria"')
   expect_equal(fixedEffects(r2)$mean, fixedEffects(m)$mean, tolerance = 1e-3)
   expect_equal(modelFit(m)$dic[modelFit(m)$response == "overall"], inlaFit(r2)$dic$dic, tolerance = 1e-3)
 })
 
-test_that("refit(): unknown arguments are an error", {
+test_that("update(): only the run's arguments fit the stored model again, others rebuild it", {
   m <- fxModel("beta", fit = FALSE)
-  expect_error(refit(m, foo = 1, bar = 2), "Unknown argument\\(s\\) to refit\\(\\): foo, bar")
+  cap <- mockInlaRun()
+  r <- update(m, fit = TRUE, threads = 1)
+  expect_identical(cap$model$inla, m$inla)                  # the stored model, not rebuilt
+  expect_equal(r$options$threads, 1)
+  expect_true(r$call$fit)
+  expect_equal(r$call$threads, 1)
+  r0 <- update(m, keep = "samples", fit = FALSE)            # fit = FALSE: no run, no fit
+  expect_null(r0$fit)
+  expect_equal(r0$options$keep, "samples")
+  expect_error(update(m, fit = NA), "`fit` must be TRUE or FALSE")
+  expect_error(update(m, keep = "x"), "`keep` must be a subset")
+  expect_error(update(m, foo = 1), "unused argument")
+  expect_equal(update(m, threads = 2, evaluate = FALSE)$threads, 2)
+  # inlaOptions replaces the stored list (as when the call is evaluated), it is not merged
+  r1 <- update(m, inlaOptions = list(control.compute = list(dic = TRUE)), fit = FALSE)
+  r2 <- update(r1, inlaOptions = list(control.inla = list(strategy = "laplace")), fit = FALSE)
+  expect_equal(r2$options$inlaOptions, list(control.inla = list(strategy = "laplace")))
+  expect_null(update(r1, threads = NULL, fit = FALSE)$options$threads)
 })
 
 test_that("update() repeats the call with changed formulas, family or options", {
   m <- fxModel("beta", fit = FALSE)
-  m2 <- update(m, formOut = list(y ~ 1 + scaled(x1)), formLong = list(x1 ~ t + (1 | id)))
+  m2 <- update(m, form = list(y ~ 1 + scaled(x1), x1 ~ t + (1 | id)))
   expect_s3_class(m2, "jsm")
   expect_null(inlaFit(m2))
   expect_equal(unname(inlaSpec(m2)$fixed$y$columns), "(Intercept)")
@@ -499,7 +607,7 @@ test_that("hyperTable() carries link / group / effect columns that the accessors
   m <- fxModel("multi")
   ht <- hyperTable(m)
   expect_true(all(hyperInternalColumns %in% names(ht)))
-  expect_equal(hyperInternalColumns, c("short", "link", "group", "effect", "effect2", ".inla"))
+  expect_equal(hyperInternalColumns, c("short", "link", "group", "effect", "effect2", "by", ".inla"))
   expect_equal(ht$short[ht$type == "family"], "prec")                     # gaussian x1 only
   expect_equal(hyperTable(fxModel("beta"))$short[1:2], c("phi", "prec"))  # beta: phi; gaussian x1: prec
   expect_equal(ht$link[ht$type == "association"], c("x1", "x2", "x2"))
@@ -660,7 +768,7 @@ test_that("randomEffects(), fittedValues(): subject ids as integers, factor or t
   key0 <- paste(fv0$id, fv0$t)
   for (nm in names(idVariants())) {
     d <- idVariants()[[nm]]
-    m <- suppressMessages(jsm(s$formOut, s$formLong, data = d, family = s$family))
+    m <- suppressMessages(jsm(c(s$out, s$long), data = d, family = s$family))
     skip_if(is.null(inlaFit(m)), paste("INLA fit of the", nm, "variant failed"))
     map <- if (nm == "integer") stats::setNames(as.character(41L - as.integer(sub("S", "", unique(fxData()$long$id)))), unique(fxData()$long$id)) else
       if (nm == "factor") stats::setNames(unique(fxData()$long$id), unique(fxData()$long$id)) else idMap(d)
@@ -943,7 +1051,7 @@ test_that("survivalCurves(): a missing value of `colorBy` is the level '(missing
 test_that("survivalCurves(): a Weibull outcome with a FIXED shape uses that shape (B26)", {
   s <- fxSpec("surv")
   s$family$time <- weibullSurvFamily(alpha = list(initial = 0, fixed = TRUE))   # alpha = exp(0.1 * 0) = 1
-  m <- suppressMessages(do.call(jsm, s))
+  m <- suppressMessages(do.call(jsm, fxArgs(s)))
   skip_if(is.null(m$fit), "INLA failed")
   expect_false(any(hyperTable(m)$short %in% "alpha"))
   sc <- survivalCurves(m)
@@ -986,13 +1094,13 @@ test_that("modelFit(): one row per response, the observations together, INLA's t
   expect_equal(modelFit(fxModel("beta"))$response, c("y", "x1", "observations", "overall"))
 })
 
-test_that("modelFit() works with the criteria given through inlaOptions instead of criteria = TRUE", {
+test_that("modelFit() works with the criteria given through inlaOptions instead of keep", {
   skip_if_not_installed("INLA")
   m <- fxModel("beta")
-  mi <- suppressMessages(update(m, criteria = FALSE,
+  mi <- suppressMessages(update(m, keep = character(),
                                 inlaOptions = list(control.compute = list(dic = TRUE, waic = TRUE, cpo = TRUE))))
   skip_if(is.null(inlaFit(mi)), "INLA fit failed")
-  expect_false(mi$call$criteria)
+  expect_equal(mi$options$keep, character())
   expect_equal(inlaArguments(mi)$control.compute, list(dic = TRUE, waic = TRUE, cpo = TRUE))
   mf <- modelFit(mi)
   expect_named(mf, c("response", "dic", "waic", "logScore", "cpoFailures", "mlik"))
@@ -1233,7 +1341,7 @@ test_that("predict(verbose = , threads = , inlaOptions = ) reach the new INLA ru
   expect_equal(cap$options$threads, 1)
   expect_true(cap$args$verbose)
   expect_equal(cap$args$num.threads, 1)
-  # merged over the model's options (the fixture has dic / waic / cpo from criteria = TRUE)
+  # merged over the model's options (the fixture has dic / waic / cpo from keep = "criteria")
   expect_equal(cap$args$control.compute, list(dic = FALSE, waic = TRUE, cpo = TRUE, config = TRUE))
   expect_equal(attr(p, "model")$options, cap$options)
   expect_equal(m$options$verbose, FALSE)                    # the original model's options are kept
@@ -1293,12 +1401,12 @@ test_that("predict() with a level of a factor covariate not seen in the fit is a
 test_that("predict() with an unseen value of a character covariate or of a link variable is an error", {
   d <- fxSmallData()                       # site: character A / B; g: factor u / v / w
   # the checks run before INLA: an unfitted model with a stub fit suffices
-  mc <- stubFitted(jsm(list(y ~ site + scaled(x)), list(x ~ t + (1 | id)), data = d, fit = FALSE))
+  mc <- stubFitted(jsm(list(y ~ site + scaled(x), x ~ t + (1 | id)), data = d, fit = FALSE))
   expect_type(modelData(mc)$out$y$site, "character")
   expect_error(predict(mc, data.frame(id = "S1", site = "Z", t = 1), response = "y"),
                "Unknown level\\(s\\) of `site` in `newdata` for response y: Z \\(the fit has: A, B\\)")
   # g is a link variable of cnt (a covariate of x), not in cnt's own formula
-  ml <- stubFitted(jsm(list(cnt | exposure(pt) ~ 1 + scaled(x)), list(x ~ g + (1 | id)), data = d,
+  ml <- stubFitted(jsm(list(cnt | exposure(pt) ~ 1 + scaled(x), x ~ g + (1 | id)), data = d,
                        family = list(cnt = poissonFamily()), fit = FALSE))
   expect_setequal(modelFormulas(ml)$out$cnt$linkVariables, c("id", "g"))
   expect_error(predict(ml, data.frame(id = "S1", pt = 1, g = "zz"), response = "cnt"),

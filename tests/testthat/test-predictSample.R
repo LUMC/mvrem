@@ -205,7 +205,7 @@ test_that("predict(method = 'auto') falls back to the refit when sampling is not
 test_that("predict(method = 'sample') without config: a clear error with the hints", {
   m <- fxModel("multi")
   expect_null(m$fit$misc$configs)
-  expect_error(predict(m, fxNewdata, method = "sample"), "control.compute = list\\(config = TRUE\\)")
+  expect_error(predict(m, fxNewdata, method = "sample"), "keeps INLA's configurations.*keep = \"samples\"")
   expect_error(predict(m, fxNewdata, method = "sample"), "method = \"refit\"")
 })
 

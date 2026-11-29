@@ -40,10 +40,11 @@ eff2 <- c("(Intercept)", "t")       # the effects of a `1 + t | id` block
 # parsed long formula + prepared data of a data-scaled block on the fixture data
 # (fxData()$long: 40 subjects, enough for lme4; fxSmallData() has only 4)
 dataBlock <- function(formLong, family, d = fxData()$long) {
+  testthat::skip_if_not_installed("lme4")            # the data-scaled priors fit lme4
   resp <- all.vars(formLong[[2]])[1]
   fam <- stats::setNames(list(family), resp)
   formOut <- stats::as.formula(paste0("y ~ t + scaled(", resp, ")"))
-  f <- collectFormulas(list(formOut), list(formLong), family = fam)
+  f <- collectFormulas(list(formOut, formLong), family = fam)
   list(p = f$long[[resp]], df = prepareData(f, d)$long[[resp]])
 }
 
@@ -51,6 +52,7 @@ dataBlock <- function(formLong, family, d = fxData()$long) {
 # singular-fit messages and warnings of lme4 are not under test here
 .fxFam <- new.env(parent = emptyenv())
 refFit <- function(name) {
+  testthat::skip_if_not_installed("lme4")            # Suggests: only the data-scaled priors use it
   if (is.null(.fxFam[[name]])) {
     d <- fxData()$long
     quietly <- function(x) suppressWarnings(suppressMessages(x))

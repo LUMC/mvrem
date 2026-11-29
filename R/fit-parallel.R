@@ -2,12 +2,12 @@
 #
 # Two levels, both with a core budget that is computed once and divided, never left to INLA's
 # default (which is all cores, so concurrent fits oversubscribe the machine):
-#   1. inside one INLA run: `threads` of jsm() / refit() / predict() = INLA's `num.threads`
+#   1. inside one INLA run: `threads` of jsm() / update() / predict() = INLA's `num.threads`
 #      (outer threads over the hyperparameter integration points : inner solver threads);
 #   2. across independent fits: jsmApply().
 # INLA is an external program, so several fits can run from parallel R processes.
 
-# `threads` of jsm() / refit() / predict(): NULL, a whole number >= 1 (outer threads, inner 1:
+# `threads` of jsm() / update() / predict(): NULL, a whole number >= 1 (outer threads, inner 1:
 # INLA's reading of a single integer), "auto", or "A:B" (outer : inner, whole numbers >= 0;
 # 0 = INLA chooses).
 checkThreads <- function(threads, arg = "threads") {
@@ -115,7 +115,7 @@ cgroupLimit <- function(dir) {
 #' several new subjects, cross-validation folds, simulation replicates) are as many times
 #' faster as there are workers. The core budget ([availableThreads()], or `cores`) is divided:
 #' with `w` workers each INLA run gets `budget / w` threads (through `options(mvrem.threads = )`
-#' in the worker, which `jsm()`, `refit()` and `predict()` use when their `threads` is `NULL`),
+#' in the worker, which `jsm()`, `update()` and `predict()` use when their `threads` is `NULL`),
 #' so that the machine is never oversubscribed. Only base R's parallel package is used.
 #'
 #' Backends: `"fork"` (copies of the running R process: fast to start, everything of the session
@@ -130,11 +130,11 @@ cgroupLimit <- function(dir) {
 #' loaded inside it (or called with `pkg::`).
 #'
 #' Memory: every worker holds a fit. A fit kept with INLA's configurations
-#' (`control.compute = list(config = TRUE)`) can be hundreds of MB; return only what is needed
+#' (`keep = "samples"`) can be hundreds of MB; return only what is needed
 #' from `FUN` (a table, not the model), and give `cores` fewer workers for large fits.
 #'
 #' @param X A list (or vector) of inputs.
-#' @param FUN A function of one element of `X` (and `...`); it may call `jsm()`, `refit()`,
+#' @param FUN A function of one element of `X` (and `...`); it may call `jsm()`, `update()`,
 #'   `predict()`, ... Its results are returned in the order of `X`.
 #' @param ... Further arguments of `FUN`.
 #' @param cores Total number of cores to use: `"auto"` ([availableThreads()]) or a whole
@@ -149,7 +149,7 @@ cgroupLimit <- function(dir) {
 #' # four candidate models fitted at once, only their DIC kept
 #' forms <- list(...)           # a list of lists of formulae
 #' dic <- jsmApply(forms, function(f) {
-#'   jsm(f, data = d, criteria = TRUE)$fit$dic$dic
+#'   jsm(f, data = d, keep = "criteria")$fit$dic$dic
 #' })
 #' }
 #' @export

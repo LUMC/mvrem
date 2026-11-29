@@ -1,12 +1,12 @@
 # Tests of Q3: every result follows the order in which the formulae were passed to jsm()
-# (one list: as listed, outcomes and longitudinal responses interleaved; pair style:
-# outcomes, then longitudinal). A `response =` argument selects, it does not reorder.
+# (as listed, outcomes and longitudinal responses interleaved). A `response =` argument
+# selects, it does not reorder.
 # One extra INLA run: the "multi" fixture passed as an interleaved list (cached below).
 
 # the "multi" fixture as one list: x1, k, x2, cnt
 fxInterleavedForm <- function() {
   s <- fxSpec("multi")
-  list(s$formLong[[1]], s$formOut[[1]], s$formLong[[2]], s$formOut[[2]])
+  list(s$long[[1]], s$out[[1]], s$long[[2]], s$out[[2]])
 }
 interleavedOrder <- c("x1", "k", "x2", "cnt")
 
@@ -19,8 +19,8 @@ fxInterleaved <- function(fit = TRUE) {
   if (is.null(.fx[[key]])) {
     s <- fxSpec("multi")
     m <- suppressWarnings(suppressMessages(jsm(
-      form = fxInterleavedForm(), data = s$data, family = s$family, fit = fit, criteria = fit,
-      inlaOptions = if (fit) list(control.compute = list(config = TRUE)) else list())))
+      form = fxInterleavedForm(), data = s$data, family = s$family, fit = fit,
+      keep = if (fit) c("criteria", "samples"))))
     .fx[[key]] <- if (fit && is.null(inlaFit(m))) "failed" else m
   }
   if (identical(.fx[[key]], "failed")) testthat::skip("INLA fit of the interleaved model failed")
@@ -118,11 +118,11 @@ test_that("every plot follows the order passed", {
   expect_identical(vapply(plotResidualsData(m, c("cnt", "x1"), "time", NULL, NULL, 5, NULL)$panels, `[[`, "",
                           "response"), c("x1", "cnt"))
   expect_length(panelTitles(wr), 4L)
-  expect_identical(panelTitles(plotFixedEffects(m, interactive = TRUE)),
+  expect_identical(panelTitles(plotEstimates(m, which = "fixed", interactive = TRUE)),
                    paste0(interleavedOrder, ": fixed effects"))
-  expect_identical(panelTitles(plotFixedEffects(m, response = c("cnt", "x1"), interactive = TRUE)),
+  expect_identical(panelTitles(plotEstimates(m, response = c("cnt", "x1"), which = "fixed", interactive = TRUE)),
                    paste0(c("x1", "cnt"), ": fixed effects"))
-  expect_identical(panelTitles(plotFixedEffects(m, type = "density", interactive = TRUE)),
+  expect_identical(panelTitles(plotEstimates(m, type = "density", which = "fixed", interactive = TRUE)),
                    paste0(interleavedOrder, ": fixed effects"))
   expect_identical(substr(panelTitles(plotRandomEffects(m, interactive = TRUE)), 1, 2), c("x1", "x1", "x2"))
   expect_identical(substr(panelTitles(plotRandomEffects(m, c("x2", "x1"), interactive = TRUE)), 1, 2),
@@ -130,11 +130,11 @@ test_that("every plot follows the order passed", {
   expect_identical(panelTitles(plotVarianceComponents(m, interactive = TRUE)),
                    c("x1 | id [(Intercept), t]", "correlations", "x2 | id [(Intercept)]", "residual"))
   # associations: forest labels and density curves in the same (associations()) order
-  lab <- c("x1 -> k", "x2 -> k", "x2 -> cnt")
-  af <- plotAssociations(m, interactive = TRUE)
-  expect_identical(af$x$panels[[1]]$ylabels$text, lab)
-  ad <- plotAssociations(m, type = "density", interactive = TRUE)
-  cv <- ad$x$panels[[1]]$curves
+  lab <- paste0("gamma (", c("x1 -> k", "x2 -> k", "x2 -> cnt"), ")")
+  af <- plotEstimates(m, which = "association", interactive = TRUE)
+  expect_identical(unlist(lapply(af$x$panels, function(p) p$ylabels$text)), lab)
+  ad <- plotEstimates(m, type = "density", which = "association", interactive = TRUE)
+  cv <- unlist(lapply(ad$x$panels, `[[`, "curves"), recursive = FALSE)
   expect_identical(vapply(cv, `[[`, "", "label"), lab)
   a <- associations(m)
   means <- vapply(cv, function(c) sum(c$x * c$y) / sum(c$y), 0)    # density means ~ posterior means

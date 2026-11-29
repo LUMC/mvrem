@@ -162,12 +162,33 @@ matchVarsLatex <- function(l, obs = "i") {
 
 # u of a (long, out) pair, indexed by the values of the matching variables;
 # l = parsed long formula, or its name when unknown (then indexed by obs).
-uSymbol <- function(l, out, obs = "i") {
+uSymbol <- function(l, out, obs = "i", at = NULL) {
   if (is.character(l)) return(paste0("u^{(", uTag(l, out), ")}_{", obs, "}"))
-  idx <- paste(matchVarsLatex(l, obs), collapse = ",")
+  vars <- matchVarsLatex(l, obs)
+  # T54: scaled(x, at = list(t = 0)) evaluates x at the values of `at`
+  names(vars) <- c(l$variables$group, l$variables$covariate)
+  for (v in intersect(names(at), names(vars))) vars[[v]] <- atLatex(at[[v]], obs)
+  idx <- paste(vars, collapse = ",")
   # the field of a latent equation (E38) is shared by its outcomes: u^{(eta)}
   if (isTRUE(l$latentField)) return(paste0("u^{(", latexName(l$response), ")}_{", idx, "}"))
   annot(paste0("u^{(", uTag(l$response, out), ")}_{", idx, "}"), annotKey("u", l$response, out))
+}
+
+# An `at` value of scaled() in LaTeX: numbers, strings, variables (indexed by obs) and the
+# arithmetic of them; anything else as its R code.
+atLatex <- function(e, obs = "i") {
+  if (is.numeric(e) && length(e) == 1L) return(numText(e, digits = 6))
+  if (is.character(e) && length(e) == 1L) return(paste0("\\text{", escapeLatex(e, "text"), "}"))
+  if (is.name(e)) return(latexName(as.character(e), obs))
+  if (is.call(e) && is.name(e[[1L]])) {
+    op <- as.character(e[[1L]])
+    if (op == "(" && length(e) == 2L) return(paste0("\\left(", atLatex(e[[2L]], obs), "\\right)"))
+    if (op == "-" && length(e) == 2L) return(paste0("-", atLatex(e[[2L]], obs)))
+    if (op %in% c("+", "-", "*", "/") && length(e) == 3L)
+      return(paste0(atLatex(e[[2L]], obs), c("+" = " + ", "-" = " - ", "*" = " \\cdot ", "/" = " / ")[[op]],
+                    atLatex(e[[3L]], obs)))
+  }
+  paste0("\\texttt{", escapeLatex(deparse1(e), "text"), "}")
 }
 
 # One formula: `eq` (equation line), `dist` (family / residual / RE
@@ -198,9 +219,11 @@ latexFormula <- function(p, df, obs = "i", longs = NULL) {
   eta <- terms
   for (s in p$scaled) {
     l <- if (!is.null(longs[[s$target]])) longs[[s$target]] else s$target
-    gamma <- annot(paste0("\\gamma_{", latexName(r), ",", latexName(s$target), "}"),
+    # T54: with `by`, one coefficient per level of the by variable at the outcome row
+    byIdx <- if (!is.null(s$by)) paste0(",\\mathrm{", escapeLatex(s$by), "}", if (!is.null(obs)) paste0("[", obs, "]"))
+    gamma <- annot(paste0("\\gamma_{", latexName(r), ",", latexName(s$target), byIdx, "}"),
                    annotKey("assoc", r, s$target))
-    terms <- c(terms, paste0(gamma, "\\,", uSymbol(l, r, obs)))
+    terms <- c(terms, paste0(gamma, "\\,", uSymbol(l, r, obs, s$at)))
     dist <- c(dist, coefPriorLatex(s$prior, gamma))
   }
 
@@ -231,9 +254,6 @@ latexFormula <- function(p, df, obs = "i", longs = NULL) {
   list(eq = paste0(lhs, " &= ", rhs), dist = dist, eta = eta)
 }
 
-# Left-hand side of a random-effect block as a one-sided formula (`~ 1 + t`), and the
-# block's design columns (effects) on the data df (term labels without data).
-blockLhs <- function(blk, p) stats::as.formula(call("~", blk$term[[2L]]), env = environment(p$formula))
 blockEffects <- function(blk, p, df) formulaColumns(blockLhs(blk, p), df)
 
 # Coefficient indices (named by design column) extended by the effects of a random-effect
@@ -325,63 +345,6 @@ columnLatex <- function(col, df, obs = "i") {
   paste(out, collapse = " \\cdot ")
 }
 
-# Escapes every LaTeX special character of a raw string (never already-escaped text).
-# `mode` is the mode of the enclosing command: "text" for \text{} (factor levels, inline
-# items), "math" for \mathrm{} / \mathit{} / \operatorname{} (names), because KaTeX accepts
-# \textasciicircum / \textasciitilde / \textbackslash only in text mode and \backslash only in math mode.
-escapeLatex <- function(x, mode = c("math", "text")) {
-  mode <- match.arg(mode)
-  map <- c("_" = "\\_", "&" = "\\&", "%" = "\\%", "$" = "\\$", "#" = "\\#", "{" = "\\{", "}" = "\\}",
-           if (mode == "text") c("^" = "\\textasciicircum{}", "~" = "\\textasciitilde{}", "\\" = "\\textbackslash{}")
-           else c("^" = "\\hat{}", "~" = "\\tilde{}", "\\" = "\\backslash{}"))
-  # Character by character (not nested gsub): the replacements contain { } and \, which a later
-  # substitution would escape again.
-  vapply(x, function(s) {
-    if (is.na(s)) return(s)
-    ch <- strsplit(s, "", fixed = TRUE)[[1L]]
-    paste(ifelse(ch %in% names(map), map[ch], ch), collapse = "")
-  }, "", USE.NAMES = FALSE)
-}
-
-# Variable name: "t" -> t_{i}, "x1" -> x_{1,i}, "age" -> \mathit{age}_{i}.
-latexName <- function(name, idx = NULL) {
-  if (grepl("^[A-Za-z]$", name)) {
-    base <- name
-    sub <- idx
-  } else if (grepl("^[A-Za-z][0-9]+$", name)) {
-    base <- substr(name, 1L, 1L)
-    sub <- paste(c(substring(name, 2L), idx), collapse = ",")
-  } else {
-    base <- paste0("\\mathit{", escapeLatex(name), "}")
-    sub <- idx
-  }
-  if (length(sub)) paste0(base, "_{", sub, "}") else base
-}
-
-# R expression -> LaTeX; variables get the observation index obs (NULL: none).
-exprLatex <- function(e, obs = "i") {
-  if (is.name(e)) return(annot(latexName(as.character(e), obs), annotKey("cov", as.character(e))))
-  if (!is.call(e)) return(format(e))
-  fn <- as.character(e[[1L]])
-  a <- as.list(e)[-1L]
-  arg <- function(k) exprLatex(a[[k]], obs)
-  paren <- function(x) paste0("\\left(", x, "\\right)")
-  switch(fn,
-    "(" = paren(arg(1L)),
-    "I" = arg(1L),
-    "+" = if (length(a) == 1L) arg(1L) else paste(arg(1L), "+", arg(2L)),
-    "-" = if (length(a) == 1L) paste0("-", arg(1L)) else paste(arg(1L), "-", arg(2L)),
-    "*" = , ":" = paste(arg(1L), "\\cdot", arg(2L)),
-    "/" = paste0("\\frac{", arg(1L), "}{", arg(2L), "}"),
-    "^" = paste0("{", arg(1L), "}^{", arg(2L), "}"),
-    "sqrt" = paste0("\\sqrt{", arg(1L), "}"),
-    "abs" = paste0("\\left|", arg(1L), "\\right|"),
-    "log" = , "exp" = , "sin" = , "cos" = , "tan" = paste0("\\", fn, paren(arg(1L))),
-    paste0("\\operatorname{", escapeLatex(fn), "}",
-           paren(paste(vapply(seq_along(a), arg, ""), collapse = ", ")))
-  )
-}
-
 #' @rdname latexEquation
 #' @export
 latexEquation.mvremModel <- function(x, annotate = c("none", "tooltip", "inline"), digits = 3, ...) {
@@ -407,27 +370,7 @@ latexEquation.mvremModel <- function(x, annotate = c("none", "tooltip", "inline"
 # set for one call by latexEquation.mvremModel() and restored on exit (also on error),
 # and without it annot() returns the symbol unchanged.
 
-latexState <- new.env(parent = emptyenv())
-
-# Keys of the lookup, "<kind>|<part>|...": built by annotKey() on both sides, by
-# estimateLookup() (producer) and by the symbol builders (consumers). Kinds and parts:
-#   fixed|r|col  assoc|out|long  family|r|short  prec|r|g|effect  block|r|g|eff1|eff2..
-#   b|r|g|effect  eps|r  resp|r  mean|r  cov|v  nlev|r|g  u|long|out  utau|long|out
-#   D|out|long  dist|<name>
-# Vectorised over the parts like paste(); a NULL part counts as "" (a standalone
-# formula has no response name).
-annotKey <- function(kind, ...) {
-  parts <- lapply(list(...), function(x) if (is.null(x)) "" else x)
-  do.call(paste, c(list(kind), parts, sep = "|"))
-}
-distKey <- function(name) annotKey("dist", name)
 blockKey <- function(r, g, effects) annotKey("block", r, g, paste(effects, collapse = "|"))
-
-# The band of an entry with a posterior credible interval [lo, hi]; other entries
-# (observed / fitted values) have band "range". Only credible intervals are shown
-# inline and their band is implied in tooltips.
-credibleBand <- "95%"
-isCredible <- function(e) identical(e$band, credibleBand)
 
 # An entry of the lookup: par (title), item / mean / sd / lo / hi (parallel vectors,
 # one line each in the tooltip), band (label of [lo, hi]: credibleBand or "range"),
@@ -435,54 +378,6 @@ isCredible <- function(e) identical(e$band, credibleBand)
 estEntry <- function(par, mean = NULL, sd = NULL, lo = NULL, hi = NULL, item = NULL,
                      band = credibleBand, note = NULL)
   list(par = par, mean = mean, sd = sd, lo = lo, hi = hi, item = item, band = band, note = note)
-
-# A symbol annotated with the estimate stored under `key` in latexState$est (see
-# estimateLookup()): vectorised over sym / key; without an active lookup, or an unknown key,
-# the plain symbol; mode "tooltip" wraps it in \htmlData{}, "inline" (credible-band entries
-# only) in \underset{}.
-annot <- function(sym, key) {
-  est <- latexState$est
-  if (is.null(est)) return(sym)
-  if (length(sym) > 1L) return(unname(mapply(annot, sym, key)))
-  if (is.null(e <- est$keys[[key]])) return(sym)
-  if (est$mode == "inline") {
-    if (is.null(e$mean) || !isCredible(e)) return(sym)
-    return(paste0("\\underset{\\substack{", inlineEstimate(e, est$digits), "}}{", sym, "}"))
-  }
-  paste0("\\htmlData{", htmlDataString(e, est$digits), "}{", sym, "}")
-}
-
-# Lines of a \substack under the symbol: the mean and "(sd)" on two lines ("SD 0.485" /
-# "(0.027)" for a random effect); one line per item ("SD t 0.218 (0.0167)") for a covariance matrix.
-inlineEstimate <- function(e, digits = 3) {
-  sc <- function(x) paste0("\\scriptstyle ", x)
-  num <- function(v) numLatex(v, digits)
-  lines <- if (length(e$mean) == 1L) {
-    c(sc(paste0(if (!is.null(e$item)) paste0("\\text{", escapeLatex(e$item, "text"), "}\\ "), num(e$mean))),
-      if (!is.null(e$sd)) sc(paste0("(", num(e$sd), ")")))
-  } else {
-    vapply(seq_along(e$mean), function(i) sc(paste0("\\text{", escapeLatex(e$item[i], "text"), "}\\ ",
-                                                   num(e$mean[i]),
-                                                   if (!is.null(e$sd)) paste0("\\,(", num(e$sd[i]), ")"))), "")
-  }
-  paste(lines, collapse = " \\\\ ")
-}
-
-# key=value pairs for \htmlData: values may not contain commas, braces or "="
-# (KaTeX splits on them); vectors are joined with ";" (split again by mvrem-tips.js).
-htmlDataString <- function(e, digits) {
-  txt <- function(v) {
-    v <- gsub("[^][A-Za-z0-9 ():.^+*/|'<>-]", " ", v, perl = TRUE)
-    trimws(gsub(" +", " ", v))
-  }
-  num <- function(v) numText(v, digits)
-  pairs <- c(par = txt(e$par))
-  if (!is.null(e$item)) pairs["item"] <- paste(txt(e$item), collapse = ";")
-  for (f in c("mean", "sd", "lo", "hi")) if (!is.null(e[[f]])) pairs[f] <- paste(num(e[[f]]), collapse = ";")
-  if (!is.null(e$lo) && !isCredible(e)) pairs["band"] <- txt(e$band)
-  if (!is.null(e$note)) pairs["note"] <- txt(e$note)
-  paste0(names(pairs), "=", pairs, collapse = ",")
-}
 
 # One line about the prior of a hyperparameter (tooltip text: no commas / "=" / ";").
 priorNote <- function(prior) {
@@ -553,12 +448,6 @@ distributionNotes <- function() {
     priorNormal = n("normal prior", "on the association coefficient: mean and precision (1/SD^2) shown"))
   stats::setNames(notes, distKey(names(notes)))
 }
-# A number with `digits` significant digits as text (NA as `na`); every display of an estimate
-# goes through it (estimatesTable(), the LaTeX tooltips, numLatex()).
-# The annotated normal-distribution symbol (random effects, u fields, Gaussian priors).
-normalSymbol <- function() annot("\\mathcal{N}", distKey("normal"))
-numText <- function(v, digits = 3, na = "NA")
-  ifelse(is.na(v), na, trimws(formatC(signif(v, digits), digits = digits, format = "g")))
 
 # The prior of the random-effect block of parsed formula p that contains `effect` for group g.
 blockPrior <- function(p, g, effect, df, random = NULL) {
@@ -629,7 +518,11 @@ fixedEntries <- function(x, ctx) {
 # Lookup entries of the associations (`assoc|out|long`), from associations(), noting the prior.
 associationEntries <- function(x, ctx) {
   a <- associations(x)
-  entriesOver(seq_len(nrow(a)), function(i) annotKey("assoc", a$outcome[i], a$longitudinal[i]), function(i) {
+  # a `by` coefficient (T54) is keyed by its level too: the symbol of the equation is not one of them
+  by <- if (is.null(a$by)) rep(NA_character_, nrow(a)) else a$by
+  entriesOver(seq_len(nrow(a)), function(i)
+    if (is.na(by[i])) annotKey("assoc", a$outcome[i], a$longitudinal[i])
+    else annotKey("assoc", a$outcome[i], a$longitudinal[i], by[i]), function(i) {
     sc <- Filter(function(s) s$target == a$longitudinal[i], ctx$eqs[[a$outcome[i]]]$scaled)
     pr <- if (length(sc)) sc[[1L]]$prior
     estEntry(paste0("association gamma (", linkLabel(a$longitudinal[i], a$outcome[i]), ")"),

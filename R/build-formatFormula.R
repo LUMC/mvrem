@@ -16,6 +16,7 @@
 #' @param digits Number of significant digits of numbers in the data.
 #' @return A character vector of class `mvremFormulaText` (one element per
 #'   line), printed with `cat()`.
+#' @family pipeline steps
 #' @export
 formatInlaFormula <- function(inl, ...) UseMethod("formatInlaFormula")
 

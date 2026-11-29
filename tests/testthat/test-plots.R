@@ -1,7 +1,7 @@
 # Extended tests of the plots: plot.mvremModel() / plotLinesData(), plotModel(), the result
-# plots (plotRandomEffects(), plotVarianceComponents(), plotFixedEffects(), plotAssociations(),
+# plots (plotRandomEffects(), plotVarianceComponents(), plotEstimates(),
 # densityPanels(), pairEllipses()), plotResiduals() / plotResidualsData(), the widget specs
-# (htmlPlot.R), plot.mvremPredictions() and the widget's JavaScript (run in node).
+# (viz-htmlPlot.R), plot.mvremPredictions() and the widget's JavaScript (run in node).
 # Fixtures: helper-fixtures.R; helpers: helper-plots.R.
 
 # ---- useInteractive() / options --------------------------------------------------------------
@@ -35,13 +35,12 @@ test_that("plot functions: interactive = TRUE without htmlwidgets is an error, t
   expect_error(plotResiduals(m, interactive = TRUE), "htmlwidgets")
   expect_error(plotRandomEffects(m, interactive = TRUE), "htmlwidgets")
   expect_error(plotVarianceComponents(m, interactive = TRUE), "htmlwidgets")
-  expect_error(plotFixedEffects(m, interactive = TRUE), "htmlwidgets")
-  expect_error(plotAssociations(m, interactive = TRUE), "htmlwidgets")
+  expect_error(plotEstimates(m, interactive = TRUE), "htmlwidgets")
   expect_error(htmlPlot(list()), "htmlwidgets")
   withNullDevice({
     expect_identical(plot(m), m)
     expect_identical(plotRandomEffects(m), m)
-    expect_identical(plotFixedEffects(m), m)
+    expect_identical(plotEstimates(m), m)
     expect_identical(plotResiduals(m), m)
   })
 })
@@ -55,8 +54,7 @@ test_that("plot functions: options(mvrem.interactive = FALSE) draws every plot w
     expect_identical(plotResiduals(m), m)
     expect_identical(plotRandomEffects(m), m)
     expect_identical(plotVarianceComponents(m), m)
-    expect_identical(plotFixedEffects(m), m)
-    expect_identical(plotAssociations(m), m)
+    expect_identical(plotEstimates(m), m)
   })
 })
 
@@ -515,10 +513,8 @@ test_that("result plots: an unfitted model is a clear error", {
     expect_error(plotRandomEffects(m0, interactive = FALSE), "not fitted")
     expect_error(plotRandomEffects(m0, type = "pairs", interactive = FALSE), "not fitted")
     expect_error(plotVarianceComponents(m0, interactive = FALSE), "not fitted")
-    expect_error(plotFixedEffects(m0, interactive = FALSE), "not fitted")
-    expect_error(plotFixedEffects(m0, type = "density", interactive = FALSE), "not fitted")
-    expect_error(plotAssociations(m0, interactive = FALSE), "not fitted")
-    expect_error(plotAssociations(m0, type = "density", interactive = FALSE), "not fitted")
+    expect_error(plotEstimates(m0, interactive = FALSE), "not fitted")
+    expect_error(plotEstimates(m0, type = "density", interactive = FALSE), "not fitted")
     expect_error(plotResiduals(m0, interactive = FALSE), "not fitted")
   })
 })
@@ -739,31 +735,39 @@ test_that("plotVarianceComponents(): every block of the four responses of the pr
   withNullDevice(expect_identical(plotVarianceComponents(m, interactive = FALSE), m))
 })
 
-test_that("plotFixedEffects(): forest panels per response with the fixedEffects() estimates", {
+test_that("plotEstimates(): forest panels per response and kind with the estimatesTable() values", {
   skipNoWidgets()
   m <- fxModel("multi")
-  w <- expectCleanWidget(plotFixedEffects(m, interactive = TRUE))
-  expect_equal(panelTitles(w), paste0(c("k", "cnt", "x1", "x2"), ": fixed effects"))   # the order passed
+  w <- expectCleanWidget(plotEstimates(m, interactive = TRUE))
+  # per response in the order passed, the kinds in estimatesTable()'s order
+  expect_equal(panelTitles(w), c("k: fixed effects", "k: associations (gamma)", "cnt: fixed effects",
+                                 "cnt: associations (gamma)", "x1: fixed effects", "x1: standard deviations",
+                                 "x1: correlations", "x2: fixed effects", "x2: standard deviations"))
   expect_false(w$x$linked)
   expect_null(w$x$search)
-  fe <- fixedEffects(m)
-  cntP <- w$x$panels[[2]]
+  et <- estimatesTable(m)
+  cntP <- w$x$panels[[3]]
   expect_equal(cntP$ylabels$text, c("(Intercept)", "grpb", "grpc"))     # factor levels expanded
-  expect_equal(cntP$intervals$mean, signif(fe$mean[fe$response == "cnt"], 5))
-  expect_equal(cntP$intervals$lo, signif(fe$q0.025[fe$response == "cnt"], 5))
+  expect_equal(cntP$intervals$mean, signif(et$mean[et$response == "cnt" & et$type == "fixed"], 5))
+  expect_equal(cntP$intervals$lo, signif(et$q0.025[et$response == "cnt" & et$type == "fixed"], 5))
   expect_true(all(cntP$intervals$lo <= cntP$intervals$hi))
   expect_equal(cntP$vline, 0)
-  wr <- plotFixedEffects(m, response = c("x2", "k"), interactive = TRUE)
+  # random-effect and residual SDs share a panel
+  sdP <- w$x$panels[[6]]
+  expect_equal(sdP$ylabels$text, c("SD (Intercept) | id", "SD t | id", "residual SD"))
+  wr <- plotEstimates(m, response = c("x2", "k"), which = "fixed", interactive = TRUE)
   expect_equal(panelTitles(wr), paste0(c("k", "x2"), ": fixed effects"))  # the order of the model, not of `response`
-  expect_error(plotFixedEffects(m, response = "zzz", interactive = TRUE), "Unknown response")
-  expectCleanWidget(plotFixedEffects(fxModel("surv"), interactive = TRUE))
-  withNullDevice(expect_identical(plotFixedEffects(m, interactive = FALSE), m))
+  expect_error(plotEstimates(m, response = "zzz", interactive = TRUE), "Unknown response")
+  expect_error(plotEstimates(m, which = "slopes"), "`which` must name kinds of parameters.*\\(found slopes\\)")
+  expect_error(plotEstimates(m, response = "x1", which = "association"), "No estimates of the kinds")
+  expectCleanWidget(plotEstimates(fxModel("surv"), interactive = TRUE))
+  withNullDevice(expect_identical(plotEstimates(m, interactive = FALSE), m))
 })
 
-test_that("plotFixedEffects(type = \"density\"): one curve per term, the marginal of that term", {
+test_that("plotEstimates(type = \"density\"): one curve per parameter, its posterior marginal", {
   skipNoWidgets()
   m <- fxModel("multi")
-  wd <- expectCleanWidget(plotFixedEffects(m, type = "density", interactive = TRUE))
+  wd <- expectCleanWidget(plotEstimates(m, type = "density", which = "fixed", interactive = TRUE))
   expect_equal(panelTitles(wd), paste0(c("k", "cnt", "x1", "x2"), ": fixed effects"))
   expect_equal(vapply(wd$x$panels[[2]]$curves, `[[`, "", "label"), c("(Intercept)", "grpb", "grpc"))
   for (pn in wd$x$panels) {
@@ -777,51 +781,43 @@ test_that("plotFixedEffects(type = \"density\"): one curve per term, the margina
       expect_equal(cv$y, signif(marg[, 2], 5))
     }
   }
-  four <- expectCleanWidget(plotFixedEffects(fxModel("priors"), type = "density", interactive = TRUE))
-  expect_equal(panelTitles(four), paste0(c("yg", "x1", "x2", "x3"), ": fixed effects"))
-  expect_true(all(vapply(four$x$panels, function(p) identical(vapply(p$curves, `[[`, "", "label"), c("(Intercept)", "t")), NA)))
-  withNullDevice(expect_identical(plotFixedEffects(m, "cnt", type = "density", ncol = 1, interactive = FALSE), m))
-})
-
-test_that("plotAssociations(): one interval / curve per scaled() term, labelled long -> outcome", {
-  skipNoWidgets()
-  m <- fxModel("multi")
-  a <- associations(m)
-  w <- expectCleanWidget(plotAssociations(m, interactive = TRUE))
-  expect_length(w$x$panels, 1)
-  expect_equal(w$x$panels[[1]]$ylabels$text, c("x1 -> k", "x2 -> k", "x2 -> cnt"))
-  expect_equal(w$x$panels[[1]]$intervals$mean, signif(a$mean, 5))
-  expect_equal(w$x$panels[[1]]$intervals$hi, signif(a$q0.975, 5))
-  wd <- expectCleanWidget(plotAssociations(m, type = "density", interactive = TRUE))
-  cv <- wd$x$panels[[1]]$curves
-  expect_equal(vapply(cv, `[[`, "", "label"), paste0(a$longitudinal, " -> ", a$outcome))
-  # the curve of each label is the marginal of that gamma (the copy's `Beta for <out>_FROM_<long>_...`)
-  for (z in cv) {
-    out <- sub(".* -> ", "", z$label); long <- sub(" -> .*", "", z$label)
+  # associations: the marginal of each gamma (the copy's `Beta for <out>_FROM_<long>_...`)
+  wa <- expectCleanWidget(plotEstimates(m, type = "density", which = "association", interactive = TRUE))
+  expect_equal(panelTitles(wa), c("k: associations (gamma)", "cnt: associations (gamma)"))
+  for (pn in wa$x$panels) for (z in pn$curves) {
+    lk <- sub("^gamma \\((.*)\\)$", "\\1", z$label)
+    out <- sub(".* -> ", "", lk); long <- sub(" -> .*", "", lk)
     nm <- grep(sprintf("^Beta for %s_FROM_%s_", out, long), names(m$fit$marginals.hyperpar), value = TRUE)
     expect_length(nm, 1)
     expect_equal(z$x, signif(m$fit$marginals.hyperpar[[nm]][, 1], 5))
   }
-  expect_equal(wd$x$panels[[1]]$vline, 0)
-  expect_equal(wd$x$ncol, 1L)
-  expectCleanWidget(plotAssociations(fxModel("surv"), type = "density", interactive = TRUE))
+  # SDs and correlations: the marginals of varianceComponents()
+  vc <- varianceComponents(m)
+  ws <- expectCleanWidget(plotEstimates(m, "x1", type = "density", which = c("sd", "residual", "correlation"),
+                                        interactive = TRUE))
+  expect_equal(panelTitles(ws), c("x1: standard deviations", "x1: correlations"))
+  k <- which(vc$table$response == "x1" & vc$table$parameter == "correlation")
+  expect_equal(ws$x$panels[[2]]$curves[[1]]$x, signif(vc$marginals[[k]][, 1], 5))
+  four <- expectCleanWidget(plotEstimates(fxModel("priors"), type = "density", which = "fixed", interactive = TRUE))
+  expect_equal(panelTitles(four), paste0(c("yg", "x1", "x2", "x3"), ": fixed effects"))
+  expectCleanWidget(plotEstimates(fxModel("surv"), type = "density", interactive = TRUE))
   withNullDevice({
-    expect_identical(plotAssociations(m, interactive = FALSE), m)
-    expect_identical(plotAssociations(m, type = "density", interactive = FALSE), m)
+    expect_identical(plotEstimates(m, "cnt", type = "density", ncol = 1, interactive = FALSE), m)
+    expect_identical(plotEstimates(m, type = "density", interactive = FALSE), m)
   })
 })
 
-test_that("plotAssociations(): the three gammas of one outcome", {
+test_that("plotEstimates(): the three gammas of one outcome and its family parameter", {
   skipNoWidgets()
   m <- fxModel("priors")
   a <- associations(m)
   expect_equal(a$longitudinal, c("x1", "x2", "x3"))
-  w <- expectCleanWidget(plotAssociations(m, interactive = TRUE))
-  expect_equal(w$x$panels[[1]]$ylabels$text, paste0(c("x1", "x2", "x3"), " -> yg"))
+  w <- expectCleanWidget(plotEstimates(m, "yg", which = "association", interactive = TRUE))
+  expect_equal(w$x$panels[[1]]$ylabels$text, paste0("gamma (", c("x1", "x2", "x3"), " -> yg)"))
   expect_equal(w$x$panels[[1]]$intervals$mean, signif(a$mean, 5))
-  wd <- expectCleanWidget(plotAssociations(m, type = "density", interactive = TRUE))
-  expect_equal(vapply(wd$x$panels[[1]]$curves, `[[`, "", "label"), paste0(c("x1", "x2", "x3"), " -> yg"))
-  withNullDevice(expect_identical(plotAssociations(m, interactive = FALSE), m))
+  wf <- expectCleanWidget(plotEstimates(m, "x3", which = "family", interactive = TRUE))
+  expect_equal(panelTitles(wf), "x3: family parameters")
+  withNullDevice(expect_identical(plotEstimates(m, interactive = FALSE), m))
 })
 
 test_that("densityPanels(): base and widget, colours cycle, vline", {
@@ -1042,7 +1038,7 @@ test_that("mvremPlot.js: renders every widget kind in node and its interactions 
     caterpillar = plotRandomEffects(m, interactive = TRUE),
     pairs = plotRandomEffects(m, type = "pairs", interactive = TRUE),
     densities = plotVarianceComponents(m, interactive = TRUE),
-    forest = plotFixedEffects(m, interactive = TRUE),
+    forest = plotEstimates(m, interactive = TRUE),
     residuals = plotResiduals(m, interactive = TRUE),
     predictions = plot(fxPredict(), interactive = TRUE))
   res <- runWidgetJs(widgets)
@@ -1348,14 +1344,13 @@ test_that("plots: `n` and `ncol` must be whole numbers (checkCount())", {
   expect_no_error(withNullDevice(plot(m, n = 0, interactive = FALSE)))
 })
 
-test_that("plotAssociations(response = ): the associations of those outcomes only", {
+test_that("plotEstimates(response = ): the parameters of those responses only", {
   m <- fxModel("multi")
   a <- associations(m)
-  w <- plotAssociations(m, response = "k", interactive = TRUE)
-  spec <- w$x
-  expect_equal(length(spec$panels[[1]]$intervals$id), sum(a$outcome == "k"))
-  expect_error(plotAssociations(m, response = "x1"), "No association for the response")
-  expect_no_error(withNullDevice(plotAssociations(m, response = "k", type = "density", interactive = FALSE)))
+  w <- plotEstimates(m, response = "k", which = "association", interactive = TRUE)
+  expect_equal(length(w$x$panels[[1]]$intervals$id), sum(a$outcome == "k"))
+  expect_error(plotEstimates(m, response = "x1", which = "association"), "No estimates of the kinds")
+  expect_no_error(withNullDevice(plotEstimates(m, response = "k", type = "density", interactive = FALSE)))
 })
 
 test_that("plot() of predictions: `response` and `ids` select the panels and subjects", {

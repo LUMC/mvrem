@@ -57,10 +57,10 @@
 #' @return The widget, or `x` invisibly for base graphics.
 #' @examples
 #' \dontrun{
-#' m <- jsm(list(y ~ 1 + t + scaled(x1)), list(x1 ~ 1 + t + (1 + t | id)),
+#' m <- jsm(list(y ~ 1 + t + scaled(x1), x1 ~ 1 + t + (1 + t | id)),
 #'          data = d, family = list(y = betaFamily()), fit = FALSE)
 #' plot(m)               # the input data (HTML widget: hover identifies a subject)
-#' m <- refit(m)
+#' m <- update(m, fit = TRUE)
 #' plot(m)               # with the fitted values
 #' plot(m, interactive = FALSE)   # base graphics
 #' }
@@ -155,46 +155,6 @@ plotTimeVariable <- function(eqs, prep, time, default = NULL) {
   if (!length(cand))
     stop("No numeric covariate to put on the horizontal axis; give `time`.", call. = FALSE)
   cand[[1L]]
-}
-
-# `time` must name one variable of the model's data that is numeric wherever it occurs.
-checkTimeColumn <- function(prep, time, arg = "`time`")
-  checkColumnName(time, arg, prep, numeric = TRUE)
-
-# `value` must be the name of one column of (some of) the data frames `frames` (`allowNA`: NA
-# passes, e.g. `group = NA` = no subject lines; `numeric`: the column must be numeric wherever it
-# occurs, B10); `what` names the frames in the message. Returns the name.
-checkColumnName <- function(value, arg, frames, what = "the model's data", allowNA = FALSE,
-                            numeric = FALSE) {
-  if (allowNA && length(value) == 1L && is.na(value)) return(NA_character_)
-  if (!isString(value)) stop(arg, " must be the name of one variable.", call. = FALSE)
-  has <- vapply(frames, function(df) value %in% names(df), NA)
-  if (!any(has))
-    stop(arg, " = '", value, "' is not a ", if (identical(what, "the predictions")) "column" else "variable",
-         " of ", what, ".", call. = FALSE)
-  if (numeric && !all(vapply(frames[has], function(df) is.numeric(df[[value]]), NA)))
-    stop(arg, " = '", value, "' must be a numeric variable (it is ",
-         paste(unique(vapply(frames[has], function(df) class(df[[value]])[1L], "")), collapse = " / "),
-         ").", call. = FALSE)
-  value
-}
-
-# The candidate time variables, best first: the numeric covariates (incl. link
-# variables) of the equations, ordered by the number of equations using them (ties:
-# first appearance in the order of `eqs`).
-timeCandidates <- function(eqs, prep) {
-  # link variables include the GROUPS of the linked long formulae: not time candidates (B27)
-  covariates <- unique(unlist(lapply(eqs, function(p) p$variables$covariate), use.names = FALSE))
-  cand <- lapply(eqs, function(p) {
-    df <- prep[[p$response]]
-    v <- intersect(unique(c(p$variables$covariate, p$linkVariables)), covariates)
-    v[vapply(v, function(z) z %in% names(df) && is.numeric(df[[z]]), NA)]
-  })
-  all <- unlist(cand, use.names = FALSE)
-  if (!length(all)) return(character())
-  first <- unique(all)
-  cnt <- as.vector(table(all)[first])
-  first[order(-cnt, seq_along(first))]
 }
 
 # Default grouping variable: the grouping term of most random-effect blocks.

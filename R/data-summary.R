@@ -8,9 +8,8 @@
 #' the number of zero equations per (longitudinal, outcome) pair.
 #'
 #' @param forms Result of [collectFormulas()].
-#' @param data,dataOut,dataLong Data as for [prepareData()]: `data` for all
-#'   formulae (a data frame or a list of data frames named by response),
-#'   `dataOut` / `dataLong` to override it for one part.
+#' @param data Data as for [prepareData()]: a data frame or a list of data
+#'   frames named by response.
 #' @return An object of class `mvremDataSummary`: a list with data frames
 #'   * `equations`: one row per equation (in the order the formulae were passed)
 #'     with `part`, `response`, `family`,
@@ -22,13 +21,14 @@
 #'   * `zero`: one row per (longitudinal, outcome) pair with `long`, `out`, `vars`
 #'     (matching variables) and `rows` (zero equations = unique combinations of
 #'     the matching variables in the complete outcome rows).
+#' @family pipeline steps
 #' @export
-summarizeData <- function(forms, data = NULL, dataOut = NULL, dataLong = NULL) {
-  raw <- list(out = resolveData(forms, "out", data, dataOut),
-              long = resolveData(forms, "long", data, dataLong))
+summarizeData <- function(forms, data = NULL) {
+  raw <- list(out = resolveData(forms, "out", data),
+              long = resolveData(forms, "long", data))
   # complete rows = what na.omit keeps; jsm() has prepared the data with its own na.action
   # (default na.pass), so the data are prepared (and validated) once more here
-  prep <- prepareParts(forms, data, dataOut, dataLong, stats::na.omit, allowEmpty = TRUE)
+  prep <- prepareParts(forms, data, stats::na.omit, allowEmpty = TRUE)
 
   eqRows <- list()
   missRows <- list()
@@ -60,7 +60,7 @@ summarizeData <- function(forms, data = NULL, dataOut = NULL, dataLong = NULL) {
     # a latent equation (E38) is evaluated at its variables and those of its targets
     l <- c(forms$long, latentParts(forms))[[s$target]]
     vars <- linkedVariables(l, forms$long)
-    pd <- prep$out[[o$response]]
+    pd <- linkData(o, s, prep$out[[o$response]])
     combos <- unique(pd[, vars, drop = FALSE])
     zeroRows[[length(zeroRows) + 1L]] <- data.frame(
       long = l$response, out = o$response, vars = paste(vars, collapse = ", "),

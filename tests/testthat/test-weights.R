@@ -11,7 +11,7 @@ weightData <- function(w = rep(c(1, 4), 6)) {
 
 # x | weights(w) ~ t + (1 | id), linked to y ~ t + scaled(x), unfitted.
 weightModel <- function(lhs = "x | weights(w)", d = weightData(), family = NULL, out = y ~ t + scaled(x), ...) {
-  jsm(list(out), list(stats::as.formula(paste(lhs, "~ t + (1 | id)"))), data = d,
+  jsm(list(out, stats::as.formula(paste(lhs, "~ t + (1 | id)"))), data = d,
       family = family, fit = FALSE, ...)
 }
 
@@ -61,32 +61,32 @@ test_that("families: weights() is accepted exactly by the likelihoods that docum
 
 test_that("collectFormulas(): weights() with a family that does not use it is an error", {
   f <- list(y ~ t + scaled(x))
-  msg <- errMsg(collectFormulas(f, list(x | weights(w) ~ t), family = list(x = poissonFamily())))
+  msg <- errMsg(collectFormulas(c(f, list(x | weights(w) ~ t)), family = list(x = poissonFamily())))
   expect_match(msg, "weights() on the left-hand side of the formula for 'x' is not used by family 'poisson' (it takes exposure()).",
                fixed = TRUE)
-  msg <- errMsg(collectFormulas(f, list(x | weights(w) ~ t), family = list(x = lognormalFamily())))
+  msg <- errMsg(collectFormulas(c(f, list(x | weights(w) ~ t)), family = list(x = lognormalFamily())))
   expect_match(msg, "not used by family 'lognormal'.", fixed = TRUE)
   expect_false(grepl("it takes", msg))
-  expect_error(collectFormulas(f, list(x | weights(w) ~ t), family = list(x = "binomial")),
+  expect_error(collectFormulas(c(f, list(x | weights(w) ~ t)), family = list(x = "binomial")),
                "not used by family 'binomial' \\(it takes trials\\(\\)\\)")
   # an input the family lacks, next to weights(): weights() itself is fine
-  expect_error(collectFormulas(f, list(x | weights(w) + exposure(e) ~ t)),
+  expect_error(collectFormulas(c(f, list(x | weights(w) + exposure(e) ~ t))),
                "^exposure\\(\\) on the left-hand side.*'gaussian'\\.$")
 })
 
 test_that("collectFormulas(): weights() for outcome and long responses of every accepting family", {
-  f <- collectFormulas(list(y | weights(v) ~ t + scaled(x)), list(x | weights(w) ~ t),
+  f <- collectFormulas(list(y | weights(v) ~ t + scaled(x), x | weights(w) ~ t),
                        family = list(y = betaFamily(), x = studentTFamily()))
   expect_identical(f$out$y$aux$weights, quote(v))
   expect_identical(f$long$x$aux$weights, quote(w))
   expect_true(all(c("v", "w") %in% f$variables$variable[f$variables$role == "aux"]))
-  expect_no_error(collectFormulas(list(y ~ t + scaled(x)), list(x | weights(w) ~ t),
+  expect_no_error(collectFormulas(list(y ~ t + scaled(x), x | weights(w) ~ t),
                                   family = list(x = gammaFamily())))
 })
 
 test_that("inlaFamily(): weights() combined with trials() / exposure()", {
   skip_if_not_installed("INLA")
-  f <- collectFormulas(list(k | trials(n) + weights(w) ~ t + scaled(x)), list(x ~ t),
+  f <- collectFormulas(list(k | trials(n) + weights(w) ~ t + scaled(x), x ~ t),
                        family = list(k = inlaFamily("binomial")))
   expect_identical(names(f$out$k$aux), c("trials", "weights"))
   d <- weightData()
@@ -117,7 +117,7 @@ test_that("prepareData(): weights must be positive and finite; missing ones need
 
 test_that("summarizeData(): the weight variable is listed with its missing values", {
   d <- weightData(c(NA, rep(1, 11)))
-  forms <- collectFormulas(list(y ~ t + scaled(x)), list(x | weights(w) ~ t + (1 | id)))
+  forms <- collectFormulas(list(y ~ t + scaled(x), x | weights(w) ~ t + (1 | id)))
   s <- summarizeData(forms, d)
   miss <- s$missing[s$missing$response == "x", ]
   expect_equal(miss$missing[miss$variable == "w"], 1L)
@@ -156,7 +156,7 @@ test_that("inlaArgumentList(): `scale` is one value per row, the weights at thei
   # no weights(): no `scale` argument
   expect_null(inlaArgumentList(weightModel("x")$inla)$scale)
   # weights on both parts
-  m2 <- jsm(list(y | weights(w) ~ t + scaled(x)), list(x | weights(1 / w) ~ t + (1 | id)), data = weightData(),
+  m2 <- jsm(list(y | weights(w) ~ t + scaled(x), x | weights(1 / w) ~ t + (1 | id)), data = weightData(),
             fit = FALSE)
   st2 <- stackRows(m2$inla)
   a2 <- inlaArgumentList(m2$inla)
@@ -175,13 +175,13 @@ test_that("jsm(inlaOptions = ): `scale` is built by mvrem and cannot be set", {
 
 test_that("namingScheme(): the weights template names the scale column", {
   expect_identical(namingScheme()$weights, "{resp}_scale")
-  m <- weightModel(naming = namingScheme(weights = "W_{resp}"))
+  m <- weightModel(control = list(naming = namingScheme(weights = "W_{resp}")))
   expect_identical(m$inla$inputs$x, c(scale = "W_x"))
   expect_true("W_x" %in% names(m$inla$stacks$x$main))
   expect_equal(inlaArgumentList(m$inla)$scale[stackRows(m$inla)$.block == "x: observations"], weightData()$w)
   expect_error(namingScheme(weights = "{long}_s"), "Unknown placeholder.*`weights`.*\\{resp\\}")
   # a collision with another column is caught
-  expect_error(weightModel(naming = namingScheme(weights = "{resp}_1")), "duplicated INLA names: x_1")
+  expect_error(weightModel(control = list(naming = namingScheme(weights = "{resp}_1"))), "duplicated INLA names: x_1")
 })
 
 # ---- display ------------------------------------------------------------------------
@@ -248,8 +248,8 @@ weightFits <- function() {
   if (!is.null(.fx$weightFits)) return(.fx$weightFits)
   skip_if_not_installed("INLA")
   s <- simWeights()
-  fit <- function(lhs) suppressMessages(jsm(list(y ~ 1 + scaled(x)), list(stats::as.formula(paste(lhs, "~ t + (1 | id)"))),
-                                            dataOut = s$out, dataLong = s$long))
+  fit <- function(lhs) suppressMessages(jsm(list(y ~ 1 + scaled(x), stats::as.formula(paste(lhs, "~ t + (1 | id)"))),
+                                            data = pairData(list(y ~ 1 + scaled(x), stats::as.formula(paste(lhs, "~ t + (1 | id)"))), s$out, s$long)))
   .fx$weightFits <- list(w = fit("x | weights(w)"), u = fit("x"), sim = s)
   .fx$weightFits
 }

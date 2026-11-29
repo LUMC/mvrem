@@ -14,7 +14,7 @@
 smallData <- function() fxSmallData()   # kept as the name used throughout this file (helpers are sourced alphabetically: lazy)
 
 smallForms <- function(re = "(1 | id)", out = y ~ t + scaled(x), fixed = "t") {
-  collectFormulas(list(out), list(stats::as.formula(paste("x ~", fixed, "+", re))))
+  collectFormulas(list(out, stats::as.formula(paste("x ~", fixed, "+", re))))
 }
 
 buildSmall <- function(forms, data = fxSmallData(), ...,
@@ -47,5 +47,4 @@ fxMissingData <- function() {
 
 # Formulae with a trials() and an exposure() outcome on the small data (binomial k, Poisson cnt).
 countForms <- function()
-  collectFormulas(list(k | trials(n) ~ t + scaled(x), cnt | exposure(pt) ~ 1 + scaled(x)),
-                  list(x ~ t + (1 | id)), family = list(k = "binomial", cnt = "poisson"))
+  collectFormulas(list(k | trials(n) ~ t + scaled(x), cnt | exposure(pt) ~ 1 + scaled(x), x ~ t + (1 | id)), family = list(k = "binomial", cnt = "poisson"))

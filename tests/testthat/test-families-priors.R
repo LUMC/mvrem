@@ -1,4 +1,4 @@
-# Extended tests of R/families.R and R/priors.R: family constructors, control.family,
+# Extended tests of R/spec-families.R and R/spec-priors.R: family constructors, control.family,
 # families in collectFormulas() / prepareData() / buildInlaFormula(), response checks,
 # prior constructors, INLA hyper lists, block-prior checks, the data-scaled Wishart prior,
 # priors in the INLA formula and the fitted "priors" fixture.
@@ -324,8 +324,8 @@ test_that("familyFromName(): other names give inlaFamily(); unknown / survival n
   skip_if_not_installed("INLA")
   expect_no_warning(f <- familyFromName("logistic", "`family`"))
   expect_equal(f, inlaFamily("logistic"))
-  expect_error(familyFromName("nonsense", "`familyOut`"),
-               "Unknown INLA likelihood family in `familyOut`: nonsense\\. See inlaFamilies\\(\\)")
+  expect_error(familyFromName("nonsense", "`family`"),
+               "Unknown INLA likelihood family in `family`: nonsense\\. INLA's likelihoods: INLA::inla.list.models")
   expect_error(familyFromName("coxph", "`family`"), "Survival likelihood 'coxph' \\(`family`\\)")
 })
 
@@ -339,12 +339,12 @@ test_that("familyLinks() / checkInlaFamily(): use INLA's model list", {
 
 test_that("collectFormulas(): INLA names in `family` arguments are validated", {
   skip_if_not_installed("INLA")
-  expect_error(collectFormulas(y ~ t + scaled(x), x ~ t, family = c(y = "betta")),
+  expect_error(collectFormulas(c(y ~ t + scaled(x), x ~ t), family = c(y = "betta")),
                "Unknown INLA likelihood family in `family`: betta")
-  expect_error(collectFormulas(y ~ t + scaled(x), x ~ t, familyLong = c(x = "coxph")),
-               "Survival likelihood 'coxph' \\(`familyLong`\\) is not supported")
+  expect_error(collectFormulas(c(y ~ t + scaled(x), x ~ t), family = c(x = "coxph")),
+               "Survival likelihood 'coxph' \\(`family`\\) is not supported")
   # a survival name maps to its constructor, which then needs event() on the left-hand side
-  expect_error(collectFormulas(y ~ t + scaled(x), x ~ t, family = c(y = "weibullsurv")),
+  expect_error(collectFormulas(c(y ~ t + scaled(x), x ~ t), family = c(y = "weibullsurv")),
                "Survival family 'weibullsurv' of 'y' needs the event indicator")
 })
 
@@ -480,8 +480,7 @@ test_that("checkResponse(): support 'any' skips the response but checks inputs",
 
 test_that("prepareData(): responses, trials and exposure are checked against the family", {
   d <- fxSmallData()
-  f <- collectFormulas(list(k | trials(n) ~ t + scaled(x) + scaled(cnt)),
-                       list(x ~ t + (1 | id), cnt | exposure(pt) ~ t),
+  f <- collectFormulas(list(k | trials(n) ~ t + scaled(x) + scaled(cnt), x ~ t + (1 | id), cnt | exposure(pt) ~ t),
                        family = list(k = binomialFamily(), cnt = poissonFamily()))
   expect_silent(prepareData(f, d))
   bad <- function(col, value) {
@@ -496,7 +495,7 @@ test_that("prepareData(): responses, trials and exposure are checked against the
   expect_silent(bad("k", NA))                      # a missing response is predicted, not rejected
   # a survival outcome: status 0 / 1, positive times (0 only if censored)
   ds <- data.frame(id = 1:4, time = c(1, 2, 0.5, 3), status = c(1, 0, 1, 1), x = 1:4, t = c(0, 1, 0, 1))
-  fs <- collectFormulas(list(time | event(status) ~ 1 + scaled(x)), list(x ~ t + (1 | id)),
+  fs <- collectFormulas(list(time | event(status) ~ 1 + scaled(x), x ~ t + (1 | id)),
                         family = list(time = weibullSurvFamily()))
   expect_silent(prepareData(fs, ds))
   expect_error(prepareData(fs, transform(ds, status = c(1, 2, 1, 1))), "event\\(\\) of 'time' must be 0 \\(censored\\)")
@@ -508,8 +507,7 @@ test_that("prepareData(): responses, trials and exposure are checked against the
 
 test_that("buildInlaFormula(): family hyper and link reach controlFamily; exposure is NA in zero-equation rows", {
   d <- fxSmallData()
-  f <- collectFormulas(list(k | trials(n) ~ t + scaled(x) + scaled(cnt)),
-                       list(x ~ t + (1 | id), cnt | exposure(pt) ~ t),
+  f <- collectFormulas(list(k | trials(n) ~ t + scaled(x) + scaled(cnt), x ~ t + (1 | id), cnt | exposure(pt) ~ t),
                        family = list(k = binomialFamily(link = "probit"),
                                      x = gaussianFamily(prec = pcSd(1)),
                                      cnt = zeroInflatedPoissonFamily()))
@@ -940,8 +938,7 @@ test_that("buildInlaFormula(): INLA reads the embedded hyper lists of every term
 
 test_that("buildInlaFormula(): block priors are checked after factor expansion", {
   d <- fxSmallData()                                           # g has 3 levels: `1 + g` has k = 3 effects
-  f <- function(prior) collectFormulas(list(y ~ t + scaled(x)),
-                                       list(x ~ t + re(1 + g | id, prior = prior)))
+  f <- function(prior) collectFormulas(list(y ~ t + scaled(x), x ~ t + re(1 + g | id, prior = prior)))
   expect_error(buildInlaFormula(f(wishartPrec(scale = diag(2))), prepareData(f(wishartPrec(scale = diag(2))), d)),
                "scale of block `1 \\+ g \\| id` must be a 3 x 3 matrix")
   expect_error(buildInlaFormula(f(pcSd(1)), prepareData(f(pcSd(1)), d)),
@@ -951,19 +948,20 @@ test_that("buildInlaFormula(): block priors are checked after factor expansion",
 })
 
 test_that("buildInlaFormula(): a data-scaled prior needs a family lme4 can fit", {
+  skip_if_not_installed("lme4")
   d <- fxSmallData()
-  f <- collectFormulas(list(y ~ t + scaled(pt)), list(pt ~ t + re(1 + t | id, prior = wishartPrec(scale = "data"))),
+  f <- collectFormulas(list(y ~ t + scaled(pt), pt ~ t + re(1 + t | id, prior = wishartPrec(scale = "data"))),
                        family = list(pt = gammaFamily()))
   expect_error(buildInlaFormula(f, prepareData(f, d)),
                "needs a Gaussian, lognormal, binomial or Poisson response .* \\(formula of 'pt'\\)")
-  f2 <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t + re(1 + t || id, prior = wishartPrec(scale = "data"))))
+  f2 <- collectFormulas(list(y ~ t + scaled(x), x ~ t + re(1 + t || id, prior = wishartPrec(scale = "data"))))
   expect_error(buildInlaFormula(f2, prepareData(f2, d)), "needs a correlated block")
 })
 
 test_that("buildInlaFormula(): a singular lme4 fit warns and centres the prior on the regularised covariance", {
   skip_if_not(lme4::isSingular(refFit("lmerSmallX")), "the lme4 fit of x on fxSmallData() is not singular")
   d <- fxSmallData()
-  f <- collectFormulas(list(y ~ t + scaled(x)), list(x ~ t + re(1 + t | id, prior = wishartPrec(scale = "data"))))
+  f <- collectFormulas(list(y ~ t + scaled(x), x ~ t + re(1 + t | id, prior = wishartPrec(scale = "data"))))
   expect_warning(inl <- buildInlaFormula(f, prepareData(f, d)), "singular; its covariance matrix was regularised")
   V <- inl$random$x[[1]]$prior$args$scale
   expect_true(all(is.finite(V)))
