@@ -162,6 +162,8 @@ The scale of a random-effect prior can be taken from an lme4 fit of the same for
 
 - **Getting started**: the vignette, `vignette("mvrem")`, also online at
   <https://lumc.github.io/mvrem/>.
+- **Cheatsheet**: the syntax and the functions on one page,
+  [cheatsheet/mvrem-cheatsheet.pdf](cheatsheet/mvrem-cheatsheet.pdf).
 - The help pages, e.g. `?jsm`, `?families`, `?priors`, `?predict.mvremModel`.
 
 ## Authors and licence

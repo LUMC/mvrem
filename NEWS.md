@@ -1,3 +1,8 @@
+# mvrem 0.4.1
+
+* A one-page cheatsheet of the syntax and the functions: `cheatsheet/mvrem-cheatsheet.pdf` (linked from the
+  README; its code is checked against the package when it is rendered).
+
 # mvrem 0.4.0
 
 * `fixedEffects()`, `hyperparameters()` and `associations()` take `response` like the other result
