@@ -110,11 +110,7 @@ plotLinesData <- function(x, response, time, group, n, ids, fitted, colorBy = NU
       next
     }
     # the observed values on the scale of the fitted values: proportions / rates
-    st <- inl$stacks[[r]]$main
-    y <- st[[inl$responses[[r]]]]
-    aux <- inl$inputs[[r]]
-    if ("Ntrials" %in% names(aux)) y <- y / st[[aux[["Ntrials"]]]]
-    if ("E" %in% names(aux)) y <- y / st[[aux[["E"]]]]
+    y <- observedMean(inl, r, inl$stacks[[r]]$main)
     # the label names every denominator (both only possible through inlaFamily()), as plotResiduals()
     ylab <- paste(c(p$lhs, rateDenominators(p)), collapse = " / ")
     tt <- df[[time]]

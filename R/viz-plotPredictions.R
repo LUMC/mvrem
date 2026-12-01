@@ -25,24 +25,25 @@ plot.mvremPredictions <- function(x, response = NULL, time = NULL, group = NULL,
                                   shapeBy = NULL, ...) {
   interactive <- useInteractive(interactive)
   n <- defaultSubjectCount(n, interactive)
-  m <- attr(x, "model")
+  m <- x$model
+  tab <- x$table
   eqs <- bothParts(m$forms)
   prep <- plotData(m)
-  resp <- intersect(selectResponses(m, response, observed = TRUE), x$response)
+  resp <- intersect(selectResponses(m, response, observed = TRUE), tab$response)
   if (!length(resp)) stop("No predictions for the response(s) given.", call. = FALSE)
   time <- plotTimeVariable(eqs, prep, time, timeVariable(m))
   group <- plotGroupVariable(eqs, prep, group)
-  checkColumnName(time, "`time`", list(x), what = "the predictions")
-  linear <- identical(attr(x, "type"), "linear")
+  checkColumnName(time, "`time`", list(tab), what = "the predictions")
+  linear <- x$type == "linear"
   # observed data: the model's rows without the appended prediction rows; not drawn for
   # predictions of the linear predictor, which is on another scale than the data
   obs <- if (isTRUE(data) && !linear) plotLinesData(m, resp, time, group, n, ids, fitted = FALSE)$panels
   # colorBy / shapeBy: the categorical variables of the data and of the new rows (a new clinic is a level)
-  groups <- groupSpec(c(prep, list(x[setdiff(names(x), "response")])), colorBy, shapeBy)
+  groups <- groupSpec(c(prep, list(tab[setdiff(names(tab), "response")])), colorBy, shapeBy)
 
   panels <- lapply(seq_along(resp), function(i) {
     r <- resp[i]
-    d <- x[x$response == r, , drop = FALSE]
+    d <- tab[tab$response == r, , drop = FALSE]
     gg <- subjectOfRows(d, group, fill = "prediction")
     if (!is.null(ids)) {                      # only these subjects' predictions
       d <- d[gg %in% as.character(ids), , drop = FALSE]
@@ -76,7 +77,7 @@ plot.mvremPredictions <- function(x, response = NULL, time = NULL, group = NULL,
     for (s in pn$observed) {
       sc <- seriesStyle(s, groups, colData, alpha = predictionFade)
       graphics::lines(s$x, s$y, col = sc$line, lwd = 0.8)
-      graphics::points(s$x, s$y, col = sc$points, pch = sc$pch, cex = 0.5 * if (is.null(s$size)) 1 else s$size)
+      graphics::points(s$x, s$y, col = sc$points, pch = sc$pch, cex = 0.5 * (s$size %||% 1))
     }
     for (s in pn$subjects) {
       sc <- seriesStyle(s, groups, colPred, alpha = 1)

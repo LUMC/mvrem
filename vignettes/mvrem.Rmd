@@ -102,7 +102,8 @@ intercept 1, slope 0.5, SDs 0.5 and 0.2, correlation 0.6, residual SD 0.2.
 
 `estimatesTable()` collects all estimates (fixed effects, associations, SDs and correlations,
 family parameters) in one table; `format(..., "markdown")` or `"latex"` writes it for a
-report.
+report. The value in brackets is the posterior standard deviation (the Bayesian counterpart of a
+standard error), the interval the 95% credible interval.
 
 ```{r simple-estimates, results = "asis"}
 cat(format(estimatesTable(m), "markdown", digits = 2))
@@ -132,6 +133,11 @@ and plots of them: `plotEstimates()`, `plotRandomEffects()`,
 plotRandomEffects(m, type = "pairs")
 ```
 
+Each point is a subject: the posterior means of its intercept and slope (shrunk towards 0). The
+solid ellipse is the 95% region of the random effects as estimated (posterior-mean SDs and
+correlation), the dashed ones the same with the correlation at the ends of its 95% credible
+interval; the estimated correlation and its interval are written in the panel.
+
 ### Predictions
 
 `predict()` gives the posterior of the fitted mean at new rows: new subjects (random effects
@@ -141,7 +147,7 @@ from their distribution) or new times of known subjects (their own random effect
 new <- data.frame(id = rep(c("S001", "S002", "new"), each = 5),
                   t  = rep(seq(0, 2, by = 0.5), 3))
 p <- predict(m, new)
-head(p, 3)
+head(p$table, 3)
 plot(p)
 ```
 
@@ -292,9 +298,10 @@ mvrem and receive the variables `FUN` uses. Every worker holds its own fit in me
 | `inlaFormula()`, `inlaData()`, `inlaArguments()`, `inlaFit()`, `formatInlaFormula()` | what was given to INLA, and its result |
 
 Families: `gaussianFamily()`, `studentTFamily()`, `lognormalFamily()`, `gammaFamily()`,
-`betaFamily()`, `poissonFamily()`, `negBinomialFamily()`, `binomialFamily()`,
-`betaBinomialFamily()`, zero-inflated Poisson and negative binomial, `weibullSurvFamily()`,
-`exponentialSurvFamily()` and `inlaFamily()` for any other INLA likelihood. Priors:
+`betaFamily()`, `poissonFamily()`, `negBinomialFamily()`, `binomialFamily()` (binary 0 / 1, or
+successes out of `trials(n)`), `betaBinomialFamily()`, zero-inflated Poisson and negative binomial,
+`weibullSurvFamily()`, `exponentialSurvFamily()`, `lognormalSurvFamily()`, `loglogisticSurvFamily()`
+and `inlaFamily()` for any other INLA likelihood. Priors:
 `gammaPrec()`, `pcSd()`, `halfNormalSd()`, `halfCauchySd()` (also scaled from the data),
 `wishartPrec()` for correlated blocks and `normalCoef()` for associations. See their help pages
 for details.

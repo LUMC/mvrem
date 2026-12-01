@@ -1,3 +1,32 @@
+# mvrem 0.5.0
+
+* The cheatsheet shows how to install mvrem (INLA from its own repository first) and has a QR code of the
+  README on GitHub.
+* The options `mvrem.zeroLogPrec` and `mvrem.naming` are removed: the model comes from the call alone.
+  Set them with `jsm(control = list(zeroLogPrec = , naming = ))` (`zeroLogPrec` also per latent
+  equation with `latentSpec(logPrec = )`). With `mvrem.zeroLogPrec` set, `update()` could lose a
+  `control` given as a variable.
+* Fixed: the equation tooltip of the precision of a zero-equation field said "fixed at exp(-6)" also
+  when `control = list(zeroLogPrec = )` or `latentSpec(logPrec = )` set another value.
+* The warnings of the lme4 fits behind the data-scaled priors come one by one, each prefixed with the
+  block it belongs to (they were joined into one warning).
+* `predict()` returns a list of class `mvremPredictions`: the predictions are `p$table` (or
+  `as.data.frame(p)`), with `p$type`, `p$method`, `p$methodChosen`, `p$nsamples` and `p$model` (the refitted
+  model) instead of attributes; `print(p)` and `plot(p)` are unchanged.
+* The estimates tables say what `sd` is: the posterior standard deviation (the Bayesian counterpart of a
+  standard error). `print()` of `estimatesTable()` adds a line explaining it, `format(.., "markdown" /
+  "latex")` writes `mean (posterior SD)`, `summary()` explains it on top, and so do the help pages.
+* Documentation (from a statistician's review): binary outcomes (`binomialFamily()` without `trials()`)
+  have their own row in the families tables (README, `?families`, cheatsheet, vignette); the README
+  explains the family inputs `trials()` / `exposure()` / `event()` / `weights()` in a table and how
+  subjects and outcome-marker rows are matched (no `id =` argument; also `?jsm`); the vignette explains
+  the ellipses of `plotRandomEffects(type = "pairs")`, whose widget legend uses plainer words.
+* No attributes on results any more: `availableThreads()` is named by the limit that decided (was attribute
+  `source`), `timeVariable()` returns a plain string (the source is in `m$time$source`), `survivalCurves()`
+  has no attributes `band` / `nsamples` / `colorBy` (its note no longer gives the number of draws).
+* Internal simplifications (no change of results): no `<<-`, no attribute on the prepared data, base R
+  functions instead of hand-written loops, shared helpers instead of duplicated code.
+
 # mvrem 0.4.2
 
 * A survival formula on its own is a model: `jsm(time | event(status) ~ x + arm, data = d,

@@ -98,7 +98,7 @@ response's entry of INLA's \code{control.family}.
    \code{betaFamily()} \tab \code{beta} \tab in (0, 1) \tab \code{phi} (\eqn{\phi}, Var = \eqn{\mu(1-\mu)/(1+\phi)}) \tab \code{weights()} \cr
    \code{poissonFamily()} \tab \code{poisson} \tab count \tab  \tab \code{exposure()} \cr
    \code{negBinomialFamily()} \tab \code{nbinomial} \tab count \tab \code{size} (\eqn{\kappa}, Var = \eqn{\mu + \mu^2/\kappa}) \tab \code{exposure()} \cr
-   \code{binomialFamily()} \tab \code{binomial} \tab 0, ..., n \tab  \tab \code{trials()} (default 1) \cr
+   \code{binomialFamily()} \tab \code{binomial} \tab 0 / 1 (binary), or 0, ..., n with \code{trials(n)} \tab  \tab \code{trials()} (default 1: binary) \cr
    \code{betaBinomialFamily()} \tab \code{betabinomial} \tab 0, ..., n \tab \code{rho} (overdispersion) \tab \code{trials()} (default 1) \cr
    \code{zeroInflatedPoissonFamily()} \tab \verb{zeroinflatedpoisson<type>} \tab count \tab \code{prob} (\eqn{\pi}) \tab \code{exposure()} \cr
    \code{zeroInflatedNegBinomialFamily()} \tab \verb{zeroinflatednbinomial<type>} \tab count \tab \code{size}, \code{prob} \tab \code{exposure()} \cr
@@ -175,5 +175,7 @@ Responses are checked against the support of the family by \code{\link[=prepareD
 \examples{
 betaFamily(phi = gammaPrec(1, 0.1))
 binomialFamily(link = "probit")
+# a binary outcome (logistic regression) linked to a marker:
+# jsm(list(event ~ t + scaled(x1), x1 ~ t + (1 | id)), d, family = list(event = binomialFamily()))
 gaussianFamily(prec = pcSd(u = 1))
 }

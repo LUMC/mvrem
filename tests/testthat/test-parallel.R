@@ -20,7 +20,7 @@ test_that("availableThreads(): the smallest limit wins and is named", {
   withr::local_options(mvrem.cores = NULL)
   free <- availableThreads(env = c(), cgroup = noCgroup)
   expect_gte(free, 1L)
-  expect_equal(attr(availableThreads(env = c(NSLOTS = "1"), cgroup = noCgroup), "source"), "NSLOTS")
+  expect_equal(names(availableThreads(env = c(NSLOTS = "1"), cgroup = noCgroup)), "NSLOTS")
   expect_equal(as.integer(availableThreads(env = c(SLURM_CPUS_PER_TASK = "1", NSLOTS = "64"), cgroup = noCgroup)), 1L)
   # R CMD check: at most 2
   chk <- availableThreads(env = c(`_R_CHECK_LIMIT_CORES_` = "TRUE"), cgroup = noCgroup)
@@ -37,7 +37,7 @@ test_that("availableThreads(): container CPU quota (cgroups v2 and v1)", {
   writeLines("150000 100000", file.path(d2, "cpu.max"))
   r <- availableThreads(env = c(), cgroup = d2)
   expect_lte(r, 2L)
-  if (parallel::detectCores(logical = FALSE) >= 2) expect_equal(attr(r, "source"), "cgroup")
+  if (parallel::detectCores(logical = FALSE) >= 2) expect_equal(names(r), "cgroup")
   writeLines("max 100000", file.path(d2, "cpu.max"))
   expect_null(names(cgroupLimit(d2)))
   d1 <- tempfile(); dir.create(file.path(d1, "cpu"), recursive = TRUE)
@@ -51,7 +51,7 @@ test_that("availableThreads(): container CPU quota (cgroups v2 and v1)", {
 test_that("availableThreads(): options(mvrem.cores) overrides the detection", {
   withr::local_options(mvrem.cores = 3)
   expect_equal(as.integer(availableThreads()), 3L)
-  expect_equal(attr(availableThreads(), "source"), "options(mvrem.cores)")
+  expect_equal(names(availableThreads()), "options(mvrem.cores)")
   withr::local_options(mvrem.cores = 0)
   expect_error(availableThreads(), "mvrem.cores")
 })
@@ -62,9 +62,9 @@ test_that("availableThreads(): only the performance cores of an Apple Silicon Ma
   local_mocked_bindings(macPerformanceCores = function() 1L)
   r <- availableThreads(env = c(), cgroup = noCgroup)
   expect_equal(as.integer(r), 1L)
-  expect_equal(attr(r, "source"), "performance cores")
+  expect_equal(names(r), "performance cores")
   local_mocked_bindings(macPerformanceCores = function() NA_integer_)
-  expect_equal(attr(availableThreads(env = c(), cgroup = noCgroup), "source"), "cores")
+  expect_equal(names(availableThreads(env = c(), cgroup = noCgroup)), "cores")
   # the real sysctl: a count on Apple Silicon, NA elsewhere
   p <- macPerformanceCores()
   expect_true(is.na(p) || (p >= 1L && p <= parallel::detectCores()))

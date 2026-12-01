@@ -15,6 +15,12 @@
 #' and observation weights `x | weights(w) ~ ...` (gaussian, Student-t, gamma,
 #' beta: the precision of row i is multiplied by `w[i]`; see [families]).
 #'
+#' There is no subject argument: the subject is the grouping variable of the random effects,
+#' and an outcome row is linked to a marker through the variables the two formulae share:
+#' `scaled(x)` evaluates the marker's linear predictor at the outcome row's values of the
+#' marker's covariates and groups (e.g. `id` and `t`), which must therefore be columns of
+#' the outcome's data.
+#'
 #' The formulae are given as one list (`form`): outcomes are the formulae with
 #' `scaled()` terms (see [splitFormulas()]); an outcome without one is written
 #' `outcome(z) ~ ...`. A formula `latent(eta) ~ ...` is an unobserved latent
@@ -56,10 +62,10 @@
 #'   draw from the posterior without refitting; the fit object gets 2-5 times larger).
 #' @param control Rarely needed settings, a named list:
 #'   * `naming`: the naming scheme of the INLA objects, see [namingScheme()] (default
-#'     `getOption("mvrem.naming")`, else `namingScheme()`);
+#'     `namingScheme()`);
 #'   * `zeroLogPrec`: the fixed log precision of the zero-equation fields (the copies of the
 #'     longitudinal and latent predictors that the links use): small = diffuse, so that they
-#'     follow the zero equations. Default `getOption("mvrem.zeroLogPrec")`, else -6 (prior SD
+#'     follow the zero equations. Default -6 (prior SD
 #'     20), for markers of order 1 (see "Scale of the responses"). A latent equation can set its
 #'     own with [latentSpec()].
 #' @param fit If `FALSE`, the model is only constructed (formulae, data, INLA
@@ -112,10 +118,6 @@ jsm <- function(form = NULL, data = NULL, family = NULL, prior = NULL, time = NU
   call <- match.call()
   checkNotPairStyle(data, "data")
   ctl <- jsmControl(control)
-  # a value taken from options(mvrem.zeroLogPrec) is recorded, so that update() rebuilds the
-  # same model in a session without that option
-  if (is.null(control$zeroLogPrec) && !identical(ctl$zeroLogPrec, defaultZeroLogPrec))
-    call$control <- c(as.list(call$control)[-1L], list(zeroLogPrec = ctl$zeroLogPrec))
   checkFlag(fit, "fit")
   checkFlag(verbose, "verbose")
   keep <- checkKeep(keep)
@@ -158,7 +160,7 @@ keepInlaOptions <- function(keep, inlaOptions) {
   utils::modifyList(list(control.compute = cc), inlaOptions)
 }
 
-# `control` of jsm(): a named list of `naming` and `zeroLogPrec`, defaults from the options.
+# `control` of jsm(): a named list of `naming` and `zeroLogPrec`, with their defaults.
 jsmControl <- function(control) {
   if (!is.list(control) || (length(control) && (is.null(names(control)) || any(names(control) == ""))))
     stop("`control` must be a named list, e.g. list(zeroLogPrec = -4).", call. = FALSE)
@@ -166,7 +168,7 @@ jsmControl <- function(control) {
   if (length(bad))
     stop("Unknown `control` entr", if (length(bad) == 1L) "y" else "ies", ": ",
          paste(bad, collapse = ", "), " (known: naming, zeroLogPrec).", call. = FALSE)
-  utils::modifyList(list(naming = getOption("mvrem.naming", namingScheme()),
-                         zeroLogPrec = getOption("mvrem.zeroLogPrec", defaultZeroLogPrec)),
+  utils::modifyList(list(naming = namingScheme(),
+                         zeroLogPrec = defaultZeroLogPrec),
                     control)
 }

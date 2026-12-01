@@ -44,7 +44,8 @@ resolveThreads <- function(threads) {
 #'
 #' @param env Environment variables, a named character vector (default: the process's).
 #' @param cgroup Directory of the cgroup files (default: `/sys/fs/cgroup`).
-#' @return A whole number >= 1, with attribute `source` naming the limit that decided.
+#' @return A whole number >= 1, named by the limit that decided (e.g. `"performance cores"`,
+#'   `"SLURM_CPUS_PER_TASK"`, `"cgroup"`, `"options(mvrem.cores)"`).
 #' @examples
 #' availableThreads()
 #' @export
@@ -52,7 +53,7 @@ availableThreads <- function(env = Sys.getenv(), cgroup = "/sys/fs/cgroup") {
   set <- getOption("mvrem.cores")
   if (!is.null(set)) {
     checkCount(set, "options(mvrem.cores)", 1L)
-    return(structure(as.integer(set), source = "options(mvrem.cores)"))
+    return(c(`options(mvrem.cores)` = as.integer(set)))
   }
   env <- stats::setNames(as.character(env), names(env))
   val <- function(v) if (v %in% names(env)) unname(env[[v]]) else NA_character_
@@ -66,7 +67,7 @@ availableThreads <- function(env = Sys.getenv(), cgroup = "/sys/fs/cgroup") {
     limits["_R_CHECK_LIMIT_CORES_"] <- 2
   # on a tie the most specific limit is named (scheduler, cgroup, R CMD check over the cores)
   best <- max(which(limits == min(limits)))
-  structure(max(1L, as.integer(limits[[best]])), source = names(limits)[best])
+  stats::setNames(max(1L, as.integer(limits[[best]])), names(limits)[best])
 }
 
 # The machine's cores as a named number: `performance cores` on Apple Silicon, else `cores` (physical,

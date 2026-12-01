@@ -55,13 +55,12 @@ prepareParts <- function(forms, data, na.action, allowEmpty = FALSE) {
 }
 
 assignData <- function(data, parsed, na.action, allowEmpty = FALSE) {
-  argName <- attr(data, "argName")
   res <- lapply(names(parsed), function(r) {
-    df <- addKey(data[[r]], argName, r)
+    df <- addKey(data[[r]], r)
     res <- selectData(parsed[[r]], df, na.action)
     if (!allowEmpty && !nrow(res))
       stop("No rows left for response '", r, "': `na.action` dropped all ", nrow(df),
-           " rows of its data frame in `", argName, "`.", call. = FALSE)
+           " rows of its data frame in `data`.", call. = FALSE)
     checkResponse(parsed[[r]], res)
     res
   })
@@ -85,16 +84,18 @@ checkLinkTypes <- function(forms, res) {
   invisible()
 }
 
-# Data of one part, matched to the part's formulae (see matchData()). A list `data` is named by
-# the responses of both parts; the part's elements are used. The result has the name of the
-# argument as attribute `argName` (for messages).
+# Data of one part: a data frame per response of the part (a single data frame is shared), with
+# the formula's variables checked to be present. A list `data` is named by the responses of both
+# parts; the part's elements are used.
 resolveData <- function(forms, part, data) {
-  argName <- "data"
   parsed <- forms[[part]]
+  resp <- names(parsed)
   if (is.null(data))
     stop("No data: give `data`, a data frame or a list of data frames named by response.",
          call. = FALSE)
-  if (is.list(data) && !is.data.frame(data)) {
+  if (is.data.frame(data)) {
+    data <- stats::setNames(rep(list(data), length(resp)), resp)
+  } else if (is.list(data)) {
     nms <- names(data)
     if (is.null(nms) || any(nms == "") || anyDuplicated(nms))
       stop("`data` must be a data frame or a list of data frames with ",
@@ -103,64 +104,39 @@ resolveData <- function(forms, part, data) {
     if (length(extra))
       stop("Data frame(s) in `data` do not correspond to any formula: ",
            paste(extra, collapse = ", "), call. = FALSE)
-    data <- data[nms %in% names(parsed)]
-  }
-  res <- matchData(data, parsed, argName)
-  attr(res, "argName") <- argName
-  res
-}
-
-# Data frame per response (a single data frame is shared), with the
-# formula's variables checked to be present.
-matchData <- function(data, parsed, argName) {
-  resp <- names(parsed)
-
-  if (is.data.frame(data)) {
-    data <- stats::setNames(rep(list(data), length(resp)), resp)
-  } else if (is.list(data)) {
-    nms <- names(data)
-    if (is.null(nms) || any(nms == "") || anyDuplicated(nms))
-      stop("`", argName, "` must be a data frame or a list of data frames with ",
-           "unique names matching the responses.", call. = FALSE)
     missingResp <- setdiff(resp, nms)
     if (length(missingResp))
-      stop("No data frame in `", argName, "` for response(s): ",
+      stop("No data frame in `data` for response(s): ",
            paste(missingResp, collapse = ", "), call. = FALSE)
-    extra <- setdiff(nms, resp)
-    if (length(extra))
-      stop("Data frame(s) in `", argName, "` do not correspond to any formula: ",
-           paste(extra, collapse = ", "), call. = FALSE)
-    notDf <- nms[!vapply(data, is.data.frame, TRUE)]
-    if (length(notDf))
-      stop("Element(s) of `", argName, "` are not data frames: ",
-           paste(notDf, collapse = ", "), call. = FALSE)
     data <- data[resp]
+    notDf <- resp[!vapply(data, is.data.frame, NA)]
+    if (length(notDf))
+      stop("Element(s) of `data` are not data frames: ",
+           paste(notDf, collapse = ", "), call. = FALSE)
   } else {
-    stop("`", argName, "` must be a data frame or a named list of data frames.",
-         call. = FALSE)
+    stop("`data` must be a data frame or a named list of data frames.", call. = FALSE)
   }
-
   data <- lapply(data, plainDataFrame)
-  for (r in resp) data[[r]] <- addSourceColumn(data[[r]], parsed[[r]], argName)
-  for (r in resp) checkVariables(data[[r]], parsed[[r]], argName)
+  for (r in resp) data[[r]] <- addSourceColumn(data[[r]], parsed[[r]])
+  for (r in resp) checkVariables(data[[r]], parsed[[r]])
   data
 }
 
 # A named formula (T54, `death = time | event(cause == 1) ~ ...`): its response column (`death`) is
 # a copy of the data column it names (`time`); a column of that name already in the data (e.g. the
 # prepared data of a fit, which have no `time`) is used if it does not contradict the source.
-addSourceColumn <- function(df, p, argName) {
+addSourceColumn <- function(df, p) {
   src <- p$source
   if (is.null(src)) return(df)
   r <- p$variables$response
   if (!src %in% names(df)) {
     if (r %in% names(df)) return(df)
-    stop("Variable(s) used in formula for '", p$response, "' not found in `", argName, "`: ", src,
+    stop("Variable(s) used in formula for '", p$response, "' not found in `data`: ", src,
          call. = FALSE)
   }
   if (r %in% names(df) && !identical(df[[r]], df[[src]]))
-    stop("The formula named '", r, "' (response `", src, "`) clashes with the column `", r, "` of `",
-         argName, "`: give the formula another name.", call. = FALSE)
+    stop("The formula named '", r, "' (response `", src, "`) clashes with the column `", r, "` of `data`: ",
+         "give the formula another name.", call. = FALSE)
   df[[r]] <- df[[src]]
   df
 }
@@ -216,7 +192,7 @@ selectData <- function(p, df, na.action) {
 barsAsSums <- function(f) {
   sub <- function(e) {
     if (!is.call(e)) return(e)
-    if (identical(e[[1L]], quote(`|`)) || identical(e[[1L]], quote(`||`)))
+    if (isCallTo(e, c("|", "||")))
       return(call("+", sub(e[[2L]]), sub(e[[3L]])))
     for (i in seq_along(e)[-1L]) e[[i]] <- sub(e[[i]])
     e
@@ -229,31 +205,29 @@ barsAsSums <- function(f) {
 # levels `a:S01`) at the rows of the model frame; unused levels dropped.
 groupFactor <- function(g, frame) {
   vars <- trimws(strsplit(g, ":", fixed = TRUE)[[1L]])
-  if (length(vars) == 1L) return(factor(frame[[vars]]))
-  f <- lapply(vars, function(v) factor(frame[[v]]))
-  factor(do.call(interaction, c(f, list(sep = ":", drop = TRUE, lex.order = TRUE))))
+  interaction(frame[vars], sep = ":", drop = TRUE, lex.order = TRUE)
 }
 
 # Every variable of the formula (and its link variables) must be a column of its data frame.
-checkVariables <- function(df, p, argName) {
+checkVariables <- function(df, p) {
   miss <- setdiff(formulaVariables(p), names(df))
   if (length(miss))
-    stop("Variable(s) used in formula for '", p$response, "' not found in `",
-         argName, "`: ", paste(miss, collapse = ", "), call. = FALSE)
+    stop("Variable(s) used in formula for '", p$response, "' not found in `data`: ",
+         paste(miss, collapse = ", "), call. = FALSE)
   df
 }
 
 # Key = "K" + user-provided row names if present (must be unique), else "K" + row number.
-addKey <- function(df, argName, response = NULL) {
+addKey <- function(df, response = NULL) {
   if (keyColumn %in% names(df))
     stop("Column name '", keyColumn, "' is reserved for internal use.", call. = FALSE)
   if (!nrow(df))
-    stop("The data frame in `", argName, "`", if (!is.null(response)) paste0(" for response '", response, "'"),
+    stop("The data frame in `data`", if (!is.null(response)) paste0(" for response '", response, "'"),
          " has no rows.", call. = FALSE)
   hasRowNames <- .row_names_info(df) > 0L
   ids <- if (hasRowNames) rownames(df) else seq_len(nrow(df))
   if (anyNA(ids) || anyDuplicated(ids))
-    stop("Row names of a data frame in `", argName, "` must be unique and not missing.",
+    stop("Row names of a data frame in `data` must be unique and not missing.",
          call. = FALSE)
   df[[keyColumn]] <- paste0("K", ids)
   df

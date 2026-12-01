@@ -95,6 +95,8 @@ association coefficients): \code{response}, \code{parameter} (a readable name), 
 \code{"random"}, \code{"association"}, or \code{NA} for a row mvrem does not recognise) and the posterior
 \code{mean}, \code{sd}, \code{q0.025}, \code{q0.5}, \code{q0.975}, \code{mode}; rows grouped by response in the order the
 formulae were passed. INLA's parametrisation is used: precisions, not standard deviations.
+\item In all of them \code{sd} is the posterior standard deviation of the parameter (the Bayesian
+counterpart of a standard error, not an SD of the data).
 \item \code{associations()}: the association coefficients \eqn{\gamma} of the
 \code{scaled()} terms, one row per outcome and longitudinal response.
 }

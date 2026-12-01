@@ -15,7 +15,7 @@
 #' | `betaFamily()` | `beta` | in (0, 1) | `phi` (\eqn{\phi}, Var = \eqn{\mu(1-\mu)/(1+\phi)}) | `weights()` |
 #' | `poissonFamily()` | `poisson` | count | | `exposure()` |
 #' | `negBinomialFamily()` | `nbinomial` | count | `size` (\eqn{\kappa}, Var = \eqn{\mu + \mu^2/\kappa}) | `exposure()` |
-#' | `binomialFamily()` | `binomial` | 0, ..., n | | `trials()` (default 1) |
+#' | `binomialFamily()` | `binomial` | 0 / 1 (binary), or 0, ..., n with `trials(n)` | | `trials()` (default 1: binary) |
 #' | `betaBinomialFamily()` | `betabinomial` | 0, ..., n | `rho` (overdispersion) | `trials()` (default 1) |
 #' | `zeroInflatedPoissonFamily()` | `zeroinflatedpoisson<type>` | count | `prob` (\eqn{\pi}) | `exposure()` |
 #' | `zeroInflatedNegBinomialFamily()` | `zeroinflatednbinomial<type>` | count | `size`, `prob` | `exposure()` |
@@ -106,6 +106,8 @@
 #' @examples
 #' betaFamily(phi = gammaPrec(1, 0.1))
 #' binomialFamily(link = "probit")
+#' # a binary outcome (logistic regression) linked to a marker:
+#' # jsm(list(event ~ t + scaled(x1), x1 ~ t + (1 | id)), d, family = list(event = binomialFamily()))
 #' gaussianFamily(prec = pcSd(u = 1))
 #' @name families
 NULL
@@ -490,22 +492,21 @@ checkResponse <- function(p, df) {
 # Three shapes: residual families (gaussian with identity link, lognormal, t) write
 # `y = eta + eps` and the distribution of eps; mean families write `link(m) = eta` and
 # `y ~ <distribution of the mean m>`, with m and the distribution from familyMeans and
-# familyDistributions(); inlaFamily() writes a generic link and the INLA name.
+# meanDistribution(); inlaFamily() writes a generic link and the INLA name.
 familyLatex <- function(fam, y, tag, rName, aux, obs = "i", resp = NULL) {
   sym <- function(h) annot(hyperSymbol(fam, h, tag), annotKey("family", resp, h))
   y <- annot(y, annotKey("resp", resp))
   auxLatex <- function(a) if (!is.null(aux[[a]])) exprLatex(aux[[a]], obs)
-  paren <- function(...) paste0("\\left(", paste0(...), "\\right)")
   # precision-like parameter of row `obs`, times the observation weight of weights()
   w <- auxLatex("weights")
   wsym <- function(h) if (is.null(w)) sym(h) else paste0(w, "\\, ", sym(h))
-  normal <- function(m) paste0(normalSymbol(), paren(m, ", \\left(", wsym("prec"), "\\right)^{-1}"))
+  normal <- function(m) paste0(normalSymbol(), latexParen(m, ", \\left(", wsym("prec"), "\\right)^{-1}"))
   residual <- NULL
   if (fam$kind %in% c("lognormal", "t") || (fam$kind == "gaussian" && identical(fam$link, "identity"))) {
     residual <- annot(paste0("\\varepsilon^{", tag, "}_{", obs, "}"), annotKey("eps", resp))
-    lhs <- if (fam$kind == "lognormal") paste0("\\log", paren(y)) else y
+    lhs <- if (fam$kind == "lognormal") paste0("\\log", latexParen(y)) else y
     d <- paste0(residual, " &\\sim ", if (fam$kind == "t") {
-      paste0(annot("t", distKey("t")), "_{", sym("dof"), "}", paren("0, \\left(", wsym("prec"), "\\right)^{-1}"))
+      paste0(annot("t", distKey("t")), "_{", sym("dof"), "}", latexParen("0, \\left(", wsym("prec"), "\\right)^{-1}"))
     } else {
       normal("0")
     })
@@ -516,8 +517,8 @@ familyLatex <- function(fam, y, tag, rName, aux, obs = "i", resp = NULL) {
   } else {
     m <- annot(paste0(familyMeans[[fam$kind]], "^{", tag, "}_{", obs, "}"), annotKey("mean", resp))
     lhs <- linkLatex(fam$link, m)
-    dists <- familyDistributions(fam, sym, wsym, auxLatex, paren, normal)
-    d <- paste0(y, " &\\sim ", dists[[fam$kind]](m))
+    d <- paste0(y, " &\\sim ", meanDistribution(fam, m, sym, wsym, auxLatex("exposure"),
+                                                auxLatex("trials"), auxLatex("event")))
   }
   priors <- unlist(lapply(names(fam$hyper), function(h) {
     pr <- fam$hyper[[h]]
@@ -531,46 +532,40 @@ familyMeans <- c(gaussian = "\\mu", gamma = "\\mu", beta = "\\mu", poisson = "\\
                  binomial = "p", betabinomial = "p", zip = "\\lambda", zinb = "\\mu", weibull = "\\lambda",
                  exponential = "\\lambda", lognormalsurv = "\\mu", loglogistic = "\\lambda")
 
-# Distributions of the mean families (kind -> function of the mean symbol m giving the
-# right-hand side of `y ~ ...`); the helpers are familyLatex()'s: sym / wsym = annotated
-# hyperparameter symbol (wsym: times the weight), auxLatex = LHS input, paren, normal.
-familyDistributions <- function(fam, sym, wsym, auxLatex, paren, normal) {
+# The right-hand side of `y ~ ...` of a mean family with mean symbol m. sym(h) = the annotated
+# symbol of hyperparameter h, wsym(h) the same times the weight; exposure, trials, event =
+# the LaTeX of the left-hand-side inputs (NULL without).
+meanDistribution <- function(fam, m, sym, wsym, exposure, trials, event) {
   distName <- function(name) annot(paste0("\\mathrm{", name, "}"), distKey(tolower(name)))
-  # the mean times the exposure of exposure()
-  scaledMean <- function(m) {
-    E <- auxLatex("exposure")
-    if (is.null(E)) m else paste0(E, "\\, ", m)
-  }
   # count distribution, zero-truncated ("^{+}") for zero-inflation type 0
   count <- function(name, args, truncated = FALSE)
-    paste0(distName(name), if (truncated) annot("^{+}", distKey("truncated")), paren(args))
+    paste0(distName(name), if (truncated) annot("^{+}", distKey("truncated")), latexParen(args))
   zeroInflated <- function(name, args)
     paste0(sym("prob"), "\\,", annot("\\delta_{0}", distKey("zero")), " + \\left(1 - ", sym("prob"), "\\right) ",
            count(name, args, fam$type == 0L))
-  nbArgs <- function(m) paste0(scaledMean(m), ", ", sym("size"))
-  trials <- auxLatex("trials")
-  ev <- auxLatex("event")
-  survivalStatus <- if (is.null(ev)) "" else paste0(", \\quad ", annot(ev, distKey("event")), " \\in \\{0, 1\\}")
-  list(
-    gaussian = function(m) normal(m),
-    gamma = function(m) paste0(distName("Gamma"), paren(wsym("prec"), ", ", wsym("prec"), " / ", m)),
-    beta = function(m) paste0(distName("Beta"), paren(m, "\\, ", wsym("phi"), ", \\left(1 - ", m, "\\right) ", wsym("phi"))),
-    poisson = function(m) paste0(distName("Poisson"), paren(scaledMean(m))),
-    nbinomial = function(m) count("NegBin", nbArgs(m)),
-    binomial = function(m) if (is.null(trials)) count("Bernoulli", m) else count("Binomial", paste0(trials, ", ", m)),
-    betabinomial = function(m) paste0(distName("BetaBinomial"), paren(if (is.null(trials)) "1" else trials, ", ", m, ", ", sym("rho"))),
-    zip = function(m) zeroInflated("Poisson", scaledMean(m)),
-    zinb = function(m) zeroInflated("NegBin", nbArgs(m)),
-    weibull = function(m) paste0(distName("Weibull"), paren(sym("alpha"), ", ", m), ", \\quad S(t) = \\exp",
-                                 paren("-", m, "\\, t^{", sym("alpha"), "}"), survivalStatus),
-    exponential = function(m) paste0(distName("Exp"), paren(m), ", \\quad S(t) = \\exp", paren("-", m, "\\, t"),
-                                     survivalStatus),
-    lognormalsurv = function(m) paste0(distName("LogNormal"), paren(m, ", \\left(", sym("prec"), "\\right)^{-1}"),
-                                       ", \\quad S(t) = 1 - \\Phi", paren("\\sqrt{", sym("prec"), "}\\left(\\log t - ", m, "\\right)"),
-                                       survivalStatus),
-    loglogistic = function(m) paste0(distName("LogLogistic"), paren(sym("alpha"), ", ", m),
-                                     ", \\quad S(t) = 1 / \\left(1 + \\left(", m, "\\, t\\right)^{", sym("alpha"), "}\\right)",
-                                     survivalStatus))
+  mE <- if (is.null(exposure)) m else paste0(exposure, "\\, ", m)     # the mean times the exposure
+  status <- if (is.null(event)) "" else paste0(", \\quad ", annot(event, distKey("event")), " \\in \\{0, 1\\}")
+  switch(fam$kind,
+    gaussian = paste0(normalSymbol(), latexParen(m, ", \\left(", wsym("prec"), "\\right)^{-1}")),
+    gamma = paste0(distName("Gamma"), latexParen(wsym("prec"), ", ", wsym("prec"), " / ", m)),
+    beta = paste0(distName("Beta"), latexParen(m, "\\, ", wsym("phi"), ", \\left(1 - ", m, "\\right) ", wsym("phi"))),
+    poisson = paste0(distName("Poisson"), latexParen(mE)),
+    nbinomial = count("NegBin", paste0(mE, ", ", sym("size"))),
+    binomial = if (is.null(trials)) count("Bernoulli", m) else count("Binomial", paste0(trials, ", ", m)),
+    betabinomial = paste0(distName("BetaBinomial"),
+                          latexParen(trials %||% "1", ", ", m, ", ", sym("rho"))),
+    zip = zeroInflated("Poisson", mE),
+    zinb = zeroInflated("NegBin", paste0(mE, ", ", sym("size"))),
+    weibull = paste0(distName("Weibull"), latexParen(sym("alpha"), ", ", m), ", \\quad S(t) = \\exp",
+                     latexParen("-", m, "\\, t^{", sym("alpha"), "}"), status),
+    exponential = paste0(distName("Exp"), latexParen(m), ", \\quad S(t) = \\exp", latexParen("-", m, "\\, t"),
+                         status),
+    lognormalsurv = paste0(distName("LogNormal"), latexParen(m, ", \\left(", sym("prec"), "\\right)^{-1}"),
+                           ", \\quad S(t) = 1 - \\Phi",
+                           latexParen("\\sqrt{", sym("prec"), "}\\left(\\log t - ", m, "\\right)"), status),
+    loglogistic = paste0(distName("LogLogistic"), latexParen(sym("alpha"), ", ", m),
+                         ", \\quad S(t) = 1 / \\left(1 + \\left(", m, "\\, t\\right)^{", sym("alpha"), "}\\right)",
+                         status))
 }
 
 # The LaTeX of a link function applied to `x` (NULL = INLA's default of the family).

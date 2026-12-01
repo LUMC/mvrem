@@ -17,8 +17,7 @@ smallForms <- function(re = "(1 | id)", out = y ~ t + scaled(x), fixed = "t") {
   collectFormulas(list(out, stats::as.formula(paste("x ~", fixed, "+", re))))
 }
 
-buildSmall <- function(forms, data = fxSmallData(), ...,
-                       naming = getOption("mvrem.naming", namingScheme())) {
+buildSmall <- function(forms, data = fxSmallData(), ..., naming = namingScheme()) {
   buildInlaFormula(forms, prepareData(forms, data, ...), naming = naming)
 }
 

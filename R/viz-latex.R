@@ -143,8 +143,8 @@ uTag <- function(long, out) paste0(latexName(long), " \\to ", latexName(out))
 latentLatexTargets <- function(latent, long) {
   lapply(latent, function(p) {
     tg <- long[scaledTargets(p)]
-    # the field's variables (latentVariables(): without covariates a target's `at` sets, T54)
-    vars <- latentVariables(p, long)
+    # the field's variables (linkedVariables(): without covariates a target's `at` sets, T54)
+    vars <- linkedVariables(p, long)
     grp <- unique(c(p$variables$group, unlist(lapply(tg, function(l) l$variables$group))))
     p$variables$group <- intersect(grp, vars)
     p$variables$covariate <- setdiff(vars, grp)
@@ -232,7 +232,7 @@ latexFormula <- function(p, df, obs = "i", longs = NULL) {
     kIdx <- if (length(same) > 1L) paste0(",", k)
     modIdx <- if (!is.null(s$mod)) paste0(",", latexName(s$mod))
     gamma <- annot(paste0("\\gamma_{", latexName(r), ",", latexName(s$target), kIdx, modIdx, byIdx, "}"),
-                   assocKey(r, s$target, atLabel(s), mod = if (is.null(s$mod)) NA else s$mod))
+                   assocKey(r, s$target, atLabel(s), mod = s$mod %||% NA))
     modVar <- if (!is.null(s$mod)) paste0("\\,", columnLatex(s$mod, df, obs))
     terms <- c(terms, paste0(gamma, modVar, "\\,", uSymbol(l, r, obs, s$at)))
     dist <- c(dist, coefPriorLatex(s$prior, gamma))
@@ -265,6 +265,7 @@ latexFormula <- function(p, df, obs = "i", longs = NULL) {
   list(eq = paste0(lhs, " &= ", rhs), dist = dist, eta = eta)
 }
 
+# The design columns (effects) of a random-effect block on the data df (term labels without data).
 blockEffects <- function(blk, p, df) formulaColumns(blockLhs(blk, p), df)
 
 # Coefficient indices (named by design column) extended by the effects of a random-effect
@@ -547,13 +548,13 @@ associationEntries <- function(x, ctx) {
   # a `by` coefficient (T54) is keyed by its level too: the symbol of the equation is not one of them;
   # several terms of one target are keyed by their `at`
   na <- rep(NA_character_, nrow(a))
-  by <- if (is.null(a$by)) na else a$by
-  at <- if (is.null(a$at)) na else a$at
-  mod <- if (is.null(a$interaction)) na else a$interaction
+  by <- a$by %||% na
+  at <- a$at %||% na
+  mod <- a$interaction %||% na
   entriesOver(seq_len(nrow(a)), function(i) assocKey(a$outcome[i], a$longitudinal[i], at[i], by[i], mod[i]),
               function(i) {
     sc <- Filter(function(s) s$target == a$longitudinal[i] && identical(atLabel(s), at[i]) &&
-                   identical(if (is.null(s$mod)) NA_character_ else s$mod, mod[i]),
+                   identical(s$mod %||% NA_character_, mod[i]),
                  ctx$eqs[[a$outcome[i]]]$scaled)
     pr <- if (length(sc)) sc[[1L]]$prior
     estEntry(paste0("association gamma (", linkLabel(a$longitudinal[i], a$outcome[i]),
@@ -660,7 +661,7 @@ zeroEntries <- function(x) {
                  note = paste0("linear predictor of ", z$long, " at the ", n, " combinations of (", vars,
                                ") in the data of ", z$out, ". Its precision is fixed")),
       keyedEntry(annotKey("utau", z$long, z$out), paste0("precision of u (", linkLabel(z$long, z$out), ")"),
-                 note = "fixed at exp(-6) (not estimated)"),
+                 note = paste0("fixed at exp(", numText(z$logPrec), ") (not estimated)")),
       keyedEntry(annotKey("D", z$out, z$long), paste0("combinations of (", vars, ") in the data of ", z$out),
                  note = paste0(n, " unique combinations")))
   }))

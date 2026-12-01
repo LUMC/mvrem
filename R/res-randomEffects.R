@@ -108,16 +108,17 @@ varianceComponents.mvremModel <- function(x, response = NULL, scale = c("sd", "v
     s <- statTable(sh[name, , drop = FALSE])
     list(stats = unlist(s[c("mean", "sd", "q0.025", "q0.5", "q0.975")]), density = mh[[name]])
   }
-  rows <- list(); dens <- list()
-  # `blockId` = the position of the block in `inl$random[[response]]` (NA for the residual
-  # rows): the structural key of a block; `block` is its display label (D4)
-  add <- function(r, group, blockId, block, parameter, effect, effect2, est) {
-    if (is.null(est)) return(invisible())
-    rows[[length(rows) + 1L]] <<- data.frame(
-      response = r, group = group, blockId = blockId, block = block, parameter = parameter,
-      effect = effect, effect2 = effect2, as.list(est$stats), stringsAsFactors = FALSE)
-    dens[[length(dens) + 1L]] <<- est$density
+  # one component: its table row and its marginal (NULL without an estimate: appending NULL
+  # with [[<- adds nothing). `blockId` = the position of the block in `inl$random[[response]]`
+  # (NA for the residual rows): the structural key of a block; `block` is its display label (D4)
+  component <- function(r, group, blockId, block, parameter, effect, effect2, est) {
+    if (is.null(est)) return(NULL)
+    list(row = data.frame(response = r, group = group, blockId = blockId, block = block,
+                          parameter = parameter, effect = effect, effect2 = effect2,
+                          as.list(est$stats), stringsAsFactors = FALSE),
+         density = est$density)
   }
+  comps <- list()
   covs <- list(); cors <- list()
   known <- latentHyperRows(x$inla)
 
@@ -129,15 +130,16 @@ varianceComponents.mvremModel <- function(x, response = NULL, scale = c("sd", "v
     prec <- hr[hr$short == "prec", , drop = FALSE]           # one row per effect, in order
     sdv <- rep(NA_real_, k)
     for (j in seq_len(k)) {
-      add(r, b$group, i, block, scale, b$effects[j], NA_character_,
-          transformed(prec$.inla[j], tr, prec$internal[j]))
-      s1 <- transformed(prec$.inla[j], function(p) 1 / sqrt(p), prec$internal[j])
+      est <- transformed(prec$.inla[j], tr, prec$internal[j])
+      comps[[length(comps) + 1L]] <- component(r, b$group, i, block, scale, b$effects[j], NA_character_, est)
+      s1 <- if (scale == "sd") est else transformed(prec$.inla[j], function(p) 1 / sqrt(p), prec$internal[j])
       if (!is.null(s1)) sdv[j] <- s1$stats[["mean"]]
     }
     cm <- diag(k)
     for (j in which(hr$short == "rho")) {                     # only a correlated block has them
       est <- plain(hr$.inla[j])
-      add(r, b$group, i, block, "correlation", hr$effect[j], hr$effect2[j], est)
+      comps[[length(comps) + 1L]] <- component(r, b$group, i, block, "correlation", hr$effect[j],
+                                               hr$effect2[j], est)
       e1 <- match(hr$effect[j], b$effects); e2 <- match(hr$effect2[j], b$effects)
       if (!is.null(est)) cm[e1, e2] <- cm[e2, e1] <- est$stats[["mean"]]
     }
@@ -150,10 +152,11 @@ varianceComponents.mvremModel <- function(x, response = NULL, scale = c("sd", "v
   # residual / observation precision of the likelihoods
   ht <- hyperTable(x)
   for (j in which(ht$type %in% "family" & ht$short %in% "prec" & ht$response %in% resp))
-    add(ht$response[j], NA_character_, NA_integer_, "residual", scale, "residual", NA_character_,
-        transformed(ht$.inla[j], tr))
+    comps[[length(comps) + 1L]] <- component(ht$response[j], NA_character_, NA_integer_, "residual",
+                                             scale, "residual", NA_character_, transformed(ht$.inla[j], tr))
 
-  table <- bindRows(rows, data.frame(response = character(), group = character(), blockId = integer(),
+  dens <- lapply(comps, `[[`, "density")
+  table <- bindRows(lapply(comps, `[[`, "row"), data.frame(response = character(), group = character(), blockId = integer(),
                                      block = character(), parameter = character(), effect = character(),
                                      effect2 = character()))
   # the random-effect blocks, then the residual SDs, each by response in the order of the model

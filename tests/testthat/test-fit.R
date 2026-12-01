@@ -113,9 +113,9 @@ test_that("jsm(): a single longitudinal formula is a mixed model without outcome
   expect_identical(modelFit(m)$response, c("x", "observations", "overall"))
   nd <- data.frame(id = c("S01", "NEW"), t = c(5, 1))
   ps <- predict(m, nd, seed = 1)
-  expect_identical(attr(ps, "method"), "sample")
+  expect_identical(ps$method, "sample")
   pr <- predict(m, nd, method = "refit")
-  expect_equal(ps$mean, pr$mean, tolerance = 0.05)
+  expect_equal(ps$table$mean, pr$table$mean, tolerance = 0.05)
   withr::local_pdf(NULL)
   expect_no_error(plotModel(m))
   expect_no_error(plot(m, interactive = FALSE))
@@ -139,7 +139,7 @@ test_that("jsm(): scaled(x, at = list(t = 0)) links an outcome without time to t
   nd <- data.frame(id = c("S01", "S02"))
   ps <- predict(m, list(y = nd), seed = 1)
   pr <- predict(m, list(y = nd), method = "refit")
-  expect_equal(ps$mean, pr$mean, tolerance = 0.1)
+  expect_equal(ps$table$mean, pr$table$mean, tolerance = 0.1)
 })
 
 test_that("jsm(): two landmark associations with one marker, scaled(x, at = t = 2) + scaled(x, at = t = 6) (T54)", {
@@ -339,7 +339,7 @@ test_that("jsm(): rows with a missing response are kept and get the link of thei
   expect_true(all(is.na(a$data$MX[which(st$.block == "y: observations")[c(2, 7, 30)], "y_y"])))
 })
 
-test_that("jsm(control = list(naming = )) and options(mvrem.naming) rename the INLA objects", {
+test_that("jsm(control = list(naming = )) renames the INLA objects", {
   s <- fxSpec("beta")
   nm <- namingScheme(responseObject = "YY", reIndex = "re_{resp}_{term}_{group}",
                      scaledIndex = "sc_{out}_{long}")
@@ -350,9 +350,6 @@ test_that("jsm(control = list(naming = )) and options(mvrem.naming) rename the I
   ftxt <- paste(deparse(inlaFormula(m)), collapse = " ")
   expect_match(ftxt, "re_x1_1_id", fixed = TRUE)
   expect_match(ftxt, "sc_y_x1", fixed = TRUE)
-  withr::local_options(mvrem.naming = nm)
-  m2 <- fxBuild("beta")
-  expect_equal(deparse(inlaFormula(m2)), deparse(inlaFormula(m)))
 })
 
 test_that("jsm(control = list(naming = )): a custom scheme builds the same model structure", {
@@ -841,7 +838,7 @@ test_that("randomEffects() of 'priors': outcome RE on site, two blocks on one gr
 test_that("randomEffects() labels the levels of a model refitted with new subjects", {
   p <- fxPredict()
   re0 <- randomEffects(fxModel("multi"), "x1")
-  re2 <- randomEffects(attr(p, "model"), "x1")
+  re2 <- randomEffects(p$model, "x1")
   s01 <- function(re) re$mean[re$level == "S01" & re$term == "(Intercept)"]
   expect_equal(s01(re2), s01(re0), tolerance = 0.05)
   expect_equal(nrow(re2), nrow(re0) + 2 * 3)                 # 3 new subjects, 2 effects
@@ -1096,7 +1093,6 @@ test_that("survivalCurves(): Kaplan-Meier and the plug-in model curve of a fit w
   m <- fxModel("surv")
   sc <- survivalCurves(m)
   expect_s3_class(sc, "mvremSurvival")
-  expect_false(attr(sc, "band"))
   expect_equal(unique(sc$level), "all")
   md <- sc[sc$curve == "model", ]
   expect_equal(nrow(md), 101L)
@@ -1115,8 +1111,7 @@ test_that("survivalCurves(): Kaplan-Meier and the plug-in model curve of a fit w
 test_that("survivalCurves(): per level of `colorBy`, with a 95% band from posterior draws (config = TRUE)", {
   m <- fxSurvivalArm()
   sc <- survivalCurves(m, colorBy = "arm", seed = 1)
-  expect_true(attr(sc, "band"))
-  expect_equal(attr(sc, "nsamples"), 200L)
+  expect_output(print(sc), "95% band from posterior draws", fixed = TRUE)
   expect_setequal(unique(sc$level), c("A", "B"))
   md <- sc[sc$curve == "model", ]
   expect_true(all(md$lower <= md$surv + 1e-12 & md$surv <= md$upper + 1e-12))
@@ -1133,7 +1128,6 @@ test_that("survivalCurves(): per level of `colorBy`, with a 95% band from poster
   m0 <- m; m0$fit$misc$configs <- NULL
   p0 <- survivalCurves(m0, colorBy = "arm")
   expect_lt(max(abs(p0$surv[p0$curve == "model"] - md$surv)), 0.05)
-  expect_output(print(sc), "95% band from 200 posterior draws")
 })
 
 test_that("survivalCurves(): errors without a fit, a survival outcome or a valid `colorBy`", {
@@ -1297,6 +1291,7 @@ test_that("format(): the text style is what print() shows; digits; unknown style
   expect_output(res <- print(et), "corr \\(Intercept\\), t \\| id")
   expect_identical(res, et)
   expect_output(print(et), "mean \\(sd\\)")
+  expect_output(print(et), "sd: posterior SD (the Bayesian counterpart of a standard error)", fixed = TRUE)
   expect_error(format(et, "html"), "should be one of")
   # digits: the first row's mean with 2 significant digits, not 4
   txt <- strsplit(format(et, "text", digits = 2), "\n")[[1]]
@@ -1366,21 +1361,22 @@ test_that("predict(): one data frame, responses picked by its columns, one block
   p <- fxPredict()                        # "multi" on fxNewdata: N1, N2, N3 new; S01 at t = 2, 3
   nd <- fxNewdata
   expect_s3_class(p, "mvremPredictions")
-  expect_s3_class(p, "data.frame")
-  expect_equal(attr(p, "type"), "mean")
-  expect_named(p, c("response", names(nd), statCols, "mode"))
-  expect_equal(p$response, rep(fxCounts()$responses, each = nrow(nd)))
-  expect_equal(p$id, rep(nd$id, 4))
-  expect_equal(p$t, rep(nd$t, 4))
-  expectOrderedStats(p)
-  expect_true(all(p$mean[p$response == "k"] > 0 & p$mean[p$response == "k"] < 1))   # proportion scale
-  expect_true(all(p$mean[p$response %in% c("cnt", "x2")] > 0))                      # rate scale
+  expect_s3_class(p$table, "data.frame")
+  expect_identical(as.data.frame(p), p$table)
+  expect_equal(p$type, "mean")
+  expect_named(p$table, c("response", names(nd), statCols, "mode"))
+  expect_equal(p$table$response, rep(fxCounts()$responses, each = nrow(nd)))
+  expect_equal(p$table$id, rep(nd$id, 4))
+  expect_equal(p$table$t, rep(nd$t, 4))
+  expectOrderedStats(p$table)
+  expect_true(all(p$table$mean[p$table$response == "k"] > 0 & p$table$mean[p$table$response == "k"] < 1))   # proportion scale
+  expect_true(all(p$table$mean[p$table$response %in% c("cnt", "x2")] > 0))                      # rate scale
 })
 
 test_that("predict(): new subjects follow the population line with wide intervals; an existing one its own", {
   p <- fxPredict()
   m <- fxModel("multi")
-  x1 <- p[p$response == "x1", ]
+  x1 <- p$table[p$table$response == "x1", ]
   new <- x1$id != "S01"
   # a new subject's random effects sit at their prior mean: fitted mean = fixed effects only
   fe <- fixedEffects(m)
@@ -1398,7 +1394,7 @@ test_that("predict(): the refitted model holds the new rows with a missing respo
   m <- fxModel("multi")
   nr <- fxCounts()$rows
   nn <- nrow(fxNewdata)
-  m2 <- attr(p, "model")
+  m2 <- p$model
   expect_s3_class(m2, "mvremModel")
   expect_equal(nrow(modelData(m2)$long$x1), nr + nn)
   expect_true(all(is.na(utils::tail(modelData(m2)$long$x1$x1, nn))))
@@ -1412,13 +1408,13 @@ test_that("predict(): the refitted model holds the new rows with a missing respo
   fv <- fittedValues(m2, "x1")
   expect_equal(nrow(fv), nr + nn)
   expect_true(all(is.na(utils::tail(fv$observed, nn))))
-  expect_equal(utils::tail(fv$mean, nn), p$mean[p$response == "x1"])
-  expect_equal(utils::tail(fittedValues(m2, "k")[statCols], nn), p[p$response == "k", statCols], ignore_attr = TRUE)
+  expect_equal(utils::tail(fv$mean, nn), p$table$mean[p$table$response == "x1"])
+  expect_equal(utils::tail(fittedValues(m2, "k")[statCols], nn), p$table[p$table$response == "k", statCols], ignore_attr = TRUE)
   expect_equal(nrow(fittedValues(m, "x1")), nr)
   expect_equal(nrow(modelData(m)$long$x1), nr)
   # the linear predictor of an exposure response is log(rate): medians map
   lc <- fittedValues(m2, "cnt", type = "linear")
-  expect_equal(log(p$q0.5[p$response == "cnt"]), utils::tail(lc$q0.5, nn), tolerance = 0.01)
+  expect_equal(log(p$table$q0.5[p$table$response == "cnt"]), utils::tail(lc$q0.5, nn), tolerance = 0.01)
 })
 
 test_that("predict(): list newdata; the response column is ignored; type = 'linear' (INLA mocked)", {
@@ -1428,10 +1424,10 @@ test_that("predict(): list newdata; the response column is ignored; type = 'line
              cnt = data.frame(id = "S02", t = 1, pt = 2, grp = factor("b", levels = c("a", "b", "c"))))
   p <- predict(m, nd, type = "linear")
   expect_s3_class(p, "mvremPredictions")
-  expect_equal(attr(p, "type"), "linear")
-  expect_equal(p$response, c("cnt", "x1", "x1"))          # the order of the model, not of the list
-  expect_setequal(names(p), c("response", "id", "t", "x1", "pt", "grp", statCols, "mode"))
-  expect_true(all(is.na(p$pt[2:3])) && is.na(p$x1[1]))
+  expect_equal(p$type, "linear")
+  expect_equal(p$table$response, c("cnt", "x1", "x1"))          # the order of the model, not of the list
+  expect_setequal(names(p$table), c("response", "id", "t", "x1", "pt", "grp", statCols, "mode"))
+  expect_true(all(is.na(p$table$pt[2:3])) && is.na(p$table$x1[1]))
   m2 <- cap$model
   expect_true(all(is.na(utils::tail(modelData(m2)$long$x1$x1, 2))))   # 999 not used
   expect_equal(nrow(modelData(m2)$long$x1), fxCounts()$rows + 2)
@@ -1445,14 +1441,14 @@ test_that("predict(verbose = , threads = , inlaOptions = ) reach the new INLA ru
   cap <- mockInlaRun()
   p <- predict(m, data.frame(id = "S01", t = 1), response = "x1", verbose = TRUE, threads = 1,
                inlaOptions = list(control.compute = list(dic = FALSE, config = TRUE)))
-  expect_equal(nrow(p), 1L)
+  expect_equal(nrow(p$table), 1L)
   expect_true(cap$options$verbose)
   expect_equal(cap$options$threads, 1)
   expect_true(cap$args$verbose)
   expect_equal(cap$args$num.threads, 1)
   # merged over the model's options (the fixture has dic / waic / cpo from keep = "criteria")
   expect_equal(cap$args$control.compute, list(dic = FALSE, waic = TRUE, cpo = TRUE, config = TRUE))
-  expect_equal(attr(p, "model")$options, cap$options)
+  expect_equal(p$model$options, cap$options)
   expect_equal(m$options$verbose, FALSE)                    # the original model's options are kept
   # without them: the model's own options
   predict(m, data.frame(id = "S01", t = 1), response = "x1")
@@ -1466,12 +1462,12 @@ test_that("predict() accepts a tibble as newdata (INLA mocked)", {
   nd <- tibble::tibble(id = c("S01", "S02"), t = c(1, 2))
   p <- predict(m, nd, response = "x1")
   expect_s3_class(p, "mvremPredictions")
-  expect_equal(class(p), c("mvremPredictions", "data.frame"))
-  expect_equal(nrow(p), 2L)
-  expect_equal(p$id, c("S01", "S02"))
+  expect_equal(class(p$table), "data.frame")
+  expect_equal(nrow(p$table), 2L)
+  expect_equal(p$table$id, c("S01", "S02"))
   expect_equal(class(modelData(cap$model)$long$x1), "data.frame")
   pl <- predict(m, list(x1 = nd))
-  expect_equal(pl$t, c(1, 2))
+  expect_equal(pl$table$t, c(1, 2))
 })
 
 test_that("predict(): argument checks before refitting", {
@@ -1527,7 +1523,7 @@ test_that("predict() allows a new subject id (a grouping variable may take new v
   m <- fxModel("multi")
   cap <- mockInlaRun()
   p <- predict(m, data.frame(id = c("ZZZ", "S01"), t = 1), response = "x1")
-  expect_equal(p$id, c("ZZZ", "S01"))
+  expect_equal(p$table$id, c("ZZZ", "S01"))
   expect_true("ZZZ" %in% levels(modelData(cap$model)$long$x1$id))
   expect_equal(nlevels(modelData(cap$model)$long$x1$id), fxCounts()$subjects + 1L)
 })
@@ -1536,11 +1532,11 @@ test_that("predict() with list newdata of different columns keeps the summaries 
   m <- fxModel("multi")
   nd <- list(x1 = data.frame(id = "S02", t = 0), cnt = data.frame(id = "S02", t = 1, pt = 2, grp = "b"))
   p <- suppressMessages(predict(m, nd))
-  expect_equal(names(p), c("response", "id", "t", "pt", "grp", statCols, "mode"))
-  expect_equal(p$response, c("cnt", "x1"))          # the order of the model, not of the list
-  expect_equal(p$pt, c(2, NA))                      # NA where a response's newdata lacks the column
-  expect_equal(as.character(p$grp), c("b", NA))
-  expectOrderedStats(p)
+  expect_equal(names(p$table), c("response", "id", "t", "pt", "grp", statCols, "mode"))
+  expect_equal(p$table$response, c("cnt", "x1"))          # the order of the model, not of the list
+  expect_equal(p$table$pt, c(2, NA))                      # NA where a response's newdata lacks the column
+  expect_equal(as.character(p$table$grp), c("b", NA))
+  expectOrderedStats(p$table)
 })
 
 test_that("varianceComponents(): `blockId` keys the rows of a block, `block` is its display label (D4)", {

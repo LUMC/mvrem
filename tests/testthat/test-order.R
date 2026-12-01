@@ -144,13 +144,13 @@ test_that("every plot follows the order passed", {
 test_that("predict() and its plot follow the order passed; auto samples with config", {
   m <- fxInterleaved()
   p <- predict(m, fxNewdata, nsamples = 200, seed = 1)
-  expect_identical(attr(p, "method"), "sample")
-  expect_identical(firstSeen(p$response), interleavedOrder)
+  expect_identical(p$method, "sample")
+  expect_identical(firstSeen(p$table$response), interleavedOrder)
   nd <- list(cnt = fxNewdata, x1 = fxNewdata)              # list order differs from the model's
   pl <- predict(m, nd, nsamples = 200, seed = 1)
-  expect_identical(firstSeen(pl$response), c("x1", "cnt"))
+  expect_identical(firstSeen(pl$table$response), c("x1", "cnt"))
   ps <- predict(m, fxNewdata, response = c("cnt", "x2"), nsamples = 200, seed = 1)
-  expect_identical(firstSeen(ps$response), c("x2", "cnt"))
+  expect_identical(firstSeen(ps$table$response), c("x2", "cnt"))
   skipNoWidgets()
   w <- plot(p, interactive = TRUE)
   expect_identical(substr(panelTitles(w), 1, 2), c("x1", "k ", "x2", "cn"))

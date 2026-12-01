@@ -39,7 +39,7 @@ fxPredictRefit <- function(name = "multi", type = "mean") {
   if (is.null(.fx[[key]])) {
     t0 <- proc.time()
     p <- suppressMessages(predict(fxModelConfig(name), fxPredictNewdata(name), type = type, method = "refit"))
-    attr(p, "elapsed") <- (proc.time() - t0)[["elapsed"]]
+    p$elapsed <- (proc.time() - t0)[["elapsed"]]
     .fx[[key]] <- p
   }
   .fx[[key]]
@@ -51,7 +51,7 @@ fxPredictSample <- function(name = "multi", type = "mean") {
     m <- fxModelConfig(name)
     t0 <- proc.time()
     p <- predict(m, fxPredictNewdata(name), type = type, method = "sample", nsamples = fxNsamples, seed = 1)
-    attr(p, "elapsed") <- (proc.time() - t0)[["elapsed"]]
+    p$elapsed <- (proc.time() - t0)[["elapsed"]]
     .fx[[key]] <- p
   }
   .fx[[key]]
@@ -61,6 +61,8 @@ fxPredictSample <- function(name = "multi", type = "mean") {
 # the means in Monte-Carlo standard errors (refit SD / sqrt(nsamples)), the SD ratio and
 # the differences of the 2.5% / 97.5% quantiles in refit SDs.
 fxPredictDiff <- function(refit, sample, n = fxNsamples) {
+  refit <- refit$table
+  sample <- sample$table
   data.frame(refit[c("response", "id", "t")],
              z = (sample$mean - refit$mean) / (refit$sd / sqrt(n)),
              sdRatio = sample$sd / refit$sd,

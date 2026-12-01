@@ -11,9 +11,8 @@ maxColorLevels <- 12L
 displayColumns <- function(forms, dat, data = NULL) {
   part <- function(p) {
     raw <- resolveData(forms, p, data)
-    argName <- attr(raw, "argName")
     stats::setNames(lapply(names(forms[[p]]), function(r) {
-      df <- addKey(plainDataFrame(raw[[r]]), argName)
+      df <- addKey(raw[[r]])
       keep <- names(df)[vapply(df, function(v) {
         (is.factor(v) || is.character(v) || is.logical(v)) &&
           length(unique(v[!is.na(v)])) %in% 2:maxColorLevels

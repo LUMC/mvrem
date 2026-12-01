@@ -79,7 +79,7 @@
 }
 
 // ---------------------------------------------------------------- header
-#grid(columns: (auto, 1fr), column-gutter: 8pt, align: horizon,
+#grid(columns: (auto, 1fr, auto), column-gutter: 8pt, align: horizon,
   hexLogo(18mm),
   {
     block(below: 2.2mm, {
@@ -88,11 +88,27 @@
     })
     text(size: 7.8pt)[
       *mvrem* fits joint models of several *longitudinal markers* and *outcomes*, each with its own family,
-      fixed and random effects, as one Bayesian model estimated with *INLA* (r-inla.org, installed separately).
+      fixed and random effects, as one Bayesian model estimated with *INLA* (r-inla.org).
       An outcome is linked to a marker through a *scaled copy of the marker's linear predictor*, one estimated
       coefficient $gamma$ per #cd("scaled()") term. The whole model is written as formulae; INLA's interface stays hidden.
     ]
-  })
+  },
+  // installation: INLA is not on CRAN (as in the README)
+  block(width: 76mm, {
+    block(below: 1mm, {
+      text(size: 9.5pt, weight: "bold", fill: dark, upper("Install"))
+      h(4pt); text(size: 6.6pt, fill: grey)[INLA first, from its own repository]
+    })
+    set text(size: 6.2pt)
+    show raw: set text(size: 6.2pt)
+```r
+install.packages("INLA", dep = TRUE,
+  repos = c(getOption("repos"),
+    INLA = "https://inla.r-inla-download.org/R/stable"))
+install.packages(c("remotes", "htmlwidgets"))
+remotes::install_github("LUMC/mvrem")
+```
+  }))
 #v(-1.5mm)
 
 #columns(4, gutter: 5mm)[
@@ -192,6 +208,13 @@ An effect may be in one block per group only.]
   )
 }
 
+// QR code of the README on GitHub (readme-qr.svg: qrcode::qr_code("https://github.com/LUMC/mvrem#readme"))
+#v(3mm)
+#grid(columns: (auto, 1fr), column-gutter: 6pt, align: horizon,
+  image("readme-qr.svg", width: 13mm),
+  text(size: 6.8pt)[*README on GitHub*: installation, an example, the syntax \
+    #text(fill: dark, size: 6.4pt, raw("github.com/LUMC/mvrem"))])
+
 // ================================================================ column 3
 #colbreak()
 #section("Associations: scaled()")
@@ -218,7 +241,7 @@ An effect may be in one block per group only.]
     fn("lognormalFamily()"), [positive · #cd("prec")],
     fn("gammaFamily()"), [positive · #cd("prec")],
     fn("betaFamily()"), [in (0, 1) · #cd("phi")],
-    fn("binomialFamily()"), [0, ..., n],
+    fn("binomialFamily()"), [0 / 1 (binary); 0, ..., n with #cd("trials(n)")],
     fn("betaBinomialFamily()"), [0, ..., n · #cd("rho")],
     fn("poissonFamily()"), [count],
     fn("negBinomialFamily()"), [count · #cd("size")],

@@ -460,7 +460,7 @@ test_that("collectFormulas(): `at` sets covariates of a longitudinal target, in 
                                     x ~ t + (1 | id))), "'eta' is a latent equation")
   # in a latent equation (T54): its points need only the variables `at` does not set
   f <- collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x, at = list(t = 0)), x ~ t + (1 | id)))
-  expect_identical(latentVariables(f$latent$eta, f$long), "id")
+  expect_identical(linkedVariables(f$latent$eta, f$long), "id")
   expect_identical(f$out$y$linkVariables, "id")
   expect_error(collectFormulas(list(y ~ scaled(eta), latent(eta) ~ 1 + scaled(x, at = list(id = 1)),
                                     x ~ t + (1 | id))), "sets `id`, not a covariate of x")

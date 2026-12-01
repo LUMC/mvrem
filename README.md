@@ -72,6 +72,7 @@ estimatesTable(m)
           sd          SD t | id                0.172 (0.031)  [0.118, 0.24]
           correlation corr (Intercept), t | id 0.0714 (0.201) [-0.319, 0.46]
           residual    residual SD              0.212 (0.014)  [0.186, 0.241]
+ sd: posterior SD (the Bayesian counterpart of a standard error); 95% credible interval
 ```
 
 `plot(m)` shows the data and the fitted values of every equation (an interactive widget when
@@ -109,12 +110,15 @@ outcome data; the outcome uses $\gamma u$.
   fixes it. `scaled(x1, at = list(t = 0))` links to the marker at other covariate values (baseline,
   `t = t - 1` a lag), `scaled(x1, by = arm)` estimates one $\gamma$ per level of `arm`, `scaled(x1) + scaled(x1):age`
   lets $\gamma$ vary with `age`. An outcome may name several markers.
+- **Subjects**: there is no `id =` argument. The subject is the grouping variable of the random
+  effects (`id` in `(1 + t | id)`), and `scaled(x1)` evaluates the marker's linear predictor at
+  the outcome row's values of the marker's covariates and groups (e.g. `id` and `t`), so these
+  must be columns of the outcome's data (else an error names them). The plots draw one line per
+  subject (`plot(m, group = )` chooses another grouping).
 - **Latent processes**: `latent(eta) ~ 1 + t + (1 | id) + scaled(x1) + scaled(x2)` is an
   unobserved process made of markers (and its own fixed and random effects); outcomes link to
   it with `scaled(eta)`. Options: `family = list(eta = latentSpec(...))`.
-- **Family inputs** after the response: `k | trials(n) ~ ...` (binomial),
-  `cnt | exposure(pt) ~ ...` (counts), `time | event(status) ~ ...` (survival),
-  `x | weights(w) ~ ...` (observation weights).
+- **Family inputs** follow the response after `|`, as in brms (table below).
 - **Outcomes without a link**: `outcome(z) ~ 1 + t + (1 | id)` marks a formula as an outcome when
   it has no `scaled()` term (every other formula without `scaled()` is a marker).
 - **One formula alone**: `jsm(x ~ t + (1 | id), d)` is a mixed model, and a survival formula alone,
@@ -130,9 +134,17 @@ outcome data; the outcome uses $\gamma u$.
 | Families | |
 |---|---|
 | continuous | `gaussianFamily()`, `studentTFamily()`, `lognormalFamily()`, `gammaFamily()`, `betaFamily()` |
-| counts | `poissonFamily()`, `negBinomialFamily()`, `binomialFamily()`, `betaBinomialFamily()`, `zeroInflatedPoissonFamily()`, `zeroInflatedNegBinomialFamily()` |
+| binary (0 / 1) | `binomialFamily()` without `trials()`: logistic by default, `binomialFamily(link = "probit")` |
+| counts and proportions | `poissonFamily()`, `negBinomialFamily()`, `binomialFamily()` with `k \| trials(n)`, `betaBinomialFamily()`, `zeroInflatedPoissonFamily()`, `zeroInflatedNegBinomialFamily()` |
 | survival | `weibullSurvFamily()`, `exponentialSurvFamily()` (proportional hazards); `lognormalSurvFamily()`, `loglogisticSurvFamily()` (accelerated failure time) |
 | any other INLA likelihood | `inlaFamily()` |
+
+| Family input | meaning | families | example |
+|---|---|---|---|
+| `trials(n)` | number of trials; the response counts the successes (without it: 0 / 1) | binomial, beta-binomial | `k \| trials(n) ~ t + scaled(x1)` |
+| `exposure(pt)` | exposure, e.g. person-time: the mean is `pt` times a rate | Poisson, negative binomial, zero-inflated | `cnt \| exposure(pt) ~ t + (1 \| id)` |
+| `event(status)` | 1 = the event happened at `time`, 0 = right-censored (required) | survival | `time \| event(status) ~ arm + scaled(x1)` |
+| `weights(w)` | observation weight: the precision of the row is multiplied by `w` | Gaussian, t, gamma, beta | `x \| weights(w) ~ t + (1 \| id)` |
 
 | Priors | |
 |---|---|

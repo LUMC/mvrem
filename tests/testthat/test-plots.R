@@ -326,7 +326,7 @@ test_that("plot() of a survival model: curves per level of colorBy, a band with 
   sp <- d$panels[[1]]
   expect_equal(sp$by, "arm")
   expect_setequal(unique(sp$curves$level), c("A", "B"))
-  expect_match(sp$note, "95% band from 200 posterior draws")
+  expect_match(sp$note, "95% band from posterior draws")
   expect_no_error(withNullDevice(plot(m, colorBy = "arm", interactive = FALSE)))
   skipNoWidgets()
   w <- expectCleanWidget(plot(m, colorBy = "arm", interactive = TRUE))
@@ -956,7 +956,7 @@ test_that("plotResiduals() widget: residual lines with hline 0, legend without f
 
 test_that("plot.mvremPredictions(): base graphics variants and errors", {
   p <- fxPredict()
-  expect_equal(unique(p$response), c("k", "cnt", "x1", "x2"))
+  expect_equal(unique(p$table$response), c("k", "cnt", "x1", "x2"))
   withNullDevice({
     expect_identical(plot(p, interactive = FALSE), p)
     expect_identical(plot(p, time = "t", group = "id", interactive = FALSE), p)
@@ -967,7 +967,7 @@ test_that("plot.mvremPredictions(): base graphics variants and errors", {
     expect_error(plot(p, time = "x1", interactive = FALSE), "not a column of the predictions")
   })
   pl <- p
-  attr(pl, "type") <- "linear"          # the linear-predictor branch: no observed data drawn
+  pl$type <- "linear"          # the linear-predictor branch: no observed data drawn
   withNullDevice(expect_identical(plot(pl, interactive = FALSE), pl))
 })
 
@@ -989,7 +989,7 @@ test_that("plot.mvremPredictions() widget: a predicted line and two bounds per s
     expect_equal(sum(lineKinds(pn) == "predInt"), 2 * length(newIds))  # ... and two bounds
     expect_setequal(lineIds(pn, "obs"), allIds())            # n = 300: all observed subjects
     r <- sub(" .*", "", pn$title)
-    d <- p[p$response == r, ]
+    d <- p$table[p$table$response == r, ]
     expect_true(pn$xlim[1] <= min(d$t) && pn$xlim[2] >= max(d$t))   # covers the predictions past the data
     tol <- 1e-4 * diff(pn$ylim)                                      # ylim is rounded to 5 digits
     expect_true(pn$ylim[1] <= min(d$q0.025) + tol && pn$ylim[2] >= max(d$q0.975) - tol)
@@ -1011,7 +1011,7 @@ test_that("plot.mvremPredictions() widget: n, data = FALSE and the linear-predic
   expect_length(lineIds(wn$x$panels[[1]], "obs"), 0)
   expect_equal(legendKinds(wn), c("pred", "predInt"))
   pl <- p
-  attr(pl, "type") <- "linear"
+  pl$type <- "linear"
   wl <- expectCleanWidget(plot(pl, interactive = TRUE))
   expect_equal(legendKinds(wl), c("pred", "predInt"))
   expect_equal(wl$x$panels[[3]]$ylab, "linear predictor of x1")
@@ -1355,10 +1355,10 @@ test_that("plotEstimates(response = ): the parameters of those responses only", 
 
 test_that("plot() of predictions: `response` and `ids` select the panels and subjects", {
   p <- fxPredict()
-  resp <- unique(p$response)
+  resp <- unique(p$table$response)
   w <- plot(p, response = resp[1], interactive = TRUE)
   expect_length(w$x$panels, 1L)
-  one <- unique(p$id)[1]
+  one <- unique(p$table$id)[1]
   w <- plot(p, ids = one, interactive = TRUE)
   for (pn in w$x$panels) {
     ids <- unique(vapply(pn$lines, function(l) l$id, ""))

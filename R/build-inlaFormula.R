@@ -14,7 +14,6 @@
 #'
 #' The default reproduces names like `y_1`, `y_t_id`, `x1_TO_y_id_t`, `y_Ntrials`,
 #' `y_FROM_x1_id_t` and index values like `"y|1|S001"`, `"x1|TO|y|S001|0.5"`.
-#' The scheme in use can be set globally with `options(mvrem.naming = namingScheme(...))`.
 #'
 #' @param ... Templates overriding the defaults, e.g. `zeroWeight = "w_{long}"`.
 #' @return A named list of templates.
@@ -165,7 +164,7 @@ byLabel <- function(by, level) if (is.null(by)) NA_character_ else paste0(by, " 
 #'   * `formula`: the INLA formula; its environment holds `LEVELS`.
 #' @family pipeline steps
 #' @export
-buildInlaFormula <- function(forms, data, naming = getOption("mvrem.naming", namingScheme()),
+buildInlaFormula <- function(forms, data, naming = namingScheme(),
                              zeroLogPrec = defaultZeroLogPrec) {
   nm <- naming
   if (!(isNumber(zeroLogPrec) && is.finite(zeroLogPrec)))
@@ -292,7 +291,7 @@ linkTerms <- function(forms, data, nm, points = list(), zeroLogPrec = defaultZer
   lat <- list()
   for (L in names(latent)) {
     p <- latent[[L]]
-    vars <- latentVariables(p, forms$long)
+    vars <- linkedVariables(p, forms$long)
     index <- fillName(nm$latentField, resp = L, vars = paste(syntactic(vars), collapse = nm$sep))
     weight <- fillName(nm$zeroWeight, long = L)
     logPrec <- latentLogPrec(p, zeroLogPrec)
@@ -300,10 +299,7 @@ linkTerms <- function(forms, data, nm, points = list(), zeroLogPrec = defaultZer
     lat[[L]] <- list(
       response = L, vars = vars, index = index, weight = weight, levels = index,
       logPrec = logPrec, center = p$spec$center,
-      term = fTerm(index, weight,
-                   c(list(model = "iid", values = levelsRef(nm, index), hyper = zeroFieldHyper(logPrec)),
-                     if (p$spec$center) list(constr = TRUE)),
-                   list())
+      term = zeroFieldTerm(index, weight, nm, logPrec, p$spec$center)
     )
   }
 
@@ -336,14 +332,12 @@ linkTerms <- function(forms, data, nm, points = list(), zeroLogPrec = defaultZer
       levels[[index]] <- unique(c(levels[[index]], zeroLabels(cd, l$response, o$response, vars, nm)))
       k <- variantOf(o, s)
       scaled <- c(scaled, scaledCopies(o, s, vars, index, cdata, nm, what, k = k))
-      if (!is.null(zero[[paste0(l$response, "_", o$response)]])) next
-      zero[[paste0(l$response, "_", o$response)]] <- list(
+      key <- paste0(l$response, "_", o$response)
+      if (!is.null(zero[[key]])) next
+      zero[[key]] <- list(
         long = l$response, out = o$response, vars = vars, index = index, weight = weight,
         levels = index, logPrec = logPrec, constr = constr, toLatent = isLat,
-        term = fTerm(index, weight,
-                     c(list(model = "iid", values = levelsRef(nm, index), hyper = zeroFieldHyper(logPrec)),
-                       if (constr) list(constr = TRUE)),
-                     list())
+        term = zeroFieldTerm(index, weight, nm, logPrec, constr)
       )
     }
   }
@@ -416,7 +410,7 @@ checkAtTypes <- function(o, s, cd, longData) {
 # warning when the user's `hyper` replaces that prior.
 copyHyper <- function(s, what) {
   if (!is.null(s$coef)) return(list(beta = list(initial = s$coef, fixed = TRUE)))
-  coefPrior <- if (is.null(s$prior)) defaultCoefPrior() else s$prior
+  coefPrior <- s$prior %||% defaultCoefPrior()
   if (!is.null(s$prior)) warnHyperOverride(coefHyper(coefPrior), s$params[["hyper"]], what)
   coefHyper(coefPrior)
 }
@@ -499,6 +493,12 @@ likelihoodSpec <- function(forms, responses, zeroResponses) {
 # equation's latentSpec(logPrec).
 zeroFieldHyper <- function(logPrec = defaultZeroLogPrec)
   list(prec = list(initial = logPrec, fixed = TRUE))
+
+# The f() term of a zero-equation field (the field u of a link or a latent equation's field):
+# iid over its levels with the fixed precision exp(logPrec); `constr`: sum to zero.
+zeroFieldTerm <- function(index, weight, nm, logPrec, constr)
+  fTerm(index, weight, c(list(model = "iid", values = levelsRef(nm, index), hyper = zeroFieldHyper(logPrec)),
+                         if (constr) list(constr = TRUE)), list())
 
 # The values of `vars` at the rows of df, joined by the naming scheme's `valueSep`.
 valueText <- function(df, vars, nm)

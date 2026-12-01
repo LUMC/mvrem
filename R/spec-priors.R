@@ -337,15 +337,11 @@ blockCovariance <- function(p, data, effects, blk) {
   what <- dataPriorWhat(p, blk)
   fit <- lme4BlockFit(p, data, what, "wishartPrec(scale = \"data\")", "a numeric scale")
   vc <- lme4::VarCorr(fit)
-  S <- NULL
-  for (nm in names(vc)) {
-    if (varCorrGroup(nm) != blk$group) next
-    m <- as.matrix(vc[[nm]])
-    if (nrow(m) == length(effects) && setequal(rownames(m), effects)) { S <- m[effects, effects, drop = FALSE]; break }
-  }
+  blocks <- lapply(which(varCorrGroup(names(vc)) == blk$group), function(j) as.matrix(vc[[j]]))
+  S <- Find(function(m) nrow(m) == length(effects) && setequal(rownames(m), effects), blocks)
   if (is.null(S)) stop("No random-effect block `", deparse1(blk$term), "` in the lme4 fit for ", what, ".",
                        call. = FALSE)
-  regularizeCovariance(unname(S), what)
+  regularizeCovariance(unname(S[effects, effects, drop = FALSE]), what)
 }
 
 # Grouping factor of a VarCorr() element. lme4 names the elements by grouping factor and,
@@ -360,8 +356,8 @@ dataPriorWhat <- function(p, blk)
 # lme4 fit (lmer / glmer) of the formula p (its lme4Formula) on the data, for
 # a data-scaled prior. Supported families: gaussian (also with a non-identity
 # link, fitted with the identity), lognormal (log response), binomial (trials()
-# -> cbind), poisson (exposure() -> offset). lme4's warnings are collected into
-# one warning; what = description of the block, prior / alt = the prior
+# -> cbind), poisson (exposure() -> offset). Each lme4 warning is passed on with
+# `what` in front; what = description of the block, prior / alt = the prior
 # constructor and the alternative named in the error for other families.
 lme4BlockFit <- function(p, data, what, prior, alt) {
   if (!requireNamespace("lme4", quietly = TRUE))
@@ -378,7 +374,7 @@ lme4BlockFit <- function(p, data, what, prior, alt) {
     binomial = {
       if (!is.null(p$aux$trials)) lhs <- call("cbind", lhs, call("-", p$aux$trials, lhs))
       # a plain variable: binomial() reads its argument's expression (substitute()) before its value
-      link <- if (is.null(fam$link)) "logit" else fam$link
+      link <- fam$link %||% "logit"
       gl <- stats::binomial(link = link)
     },
     poisson = {
@@ -388,8 +384,8 @@ lme4BlockFit <- function(p, data, what, prior, alt) {
     stop(prior, " needs a Gaussian, lognormal, binomial or Poisson response ",
          "(estimated with lme4); give ", alt, " for ", what, ".", call. = FALSE))
   f[[2L]] <- lhs
-  msgs <- character()
-  fit <- withCallingHandlers(
+  # each lme4 warning is passed on with the fit it comes from; lme4's messages are dropped
+  withCallingHandlers(
     tryCatch({
       if (is.null(gl)) {
         lme4::lmer(f, data = data, na.action = stats::na.omit, control = lme4Control("lmer"))
@@ -397,11 +393,11 @@ lme4BlockFit <- function(p, data, what, prior, alt) {
         lme4::glmer(f, data = data, family = gl, na.action = stats::na.omit, control = lme4Control("glmer"))
       }
     }, error = function(e) stop("lme4 fit for ", what, " failed: ", conditionMessage(e), call. = FALSE)),
-    warning = function(w) { msgs <<- c(msgs, conditionMessage(w)); invokeRestart("muffleWarning") },
+    warning = function(w) {
+      warning("lme4 fit for ", what, ": ", trimws(conditionMessage(w)), call. = FALSE)
+      invokeRestart("muffleWarning")
+    },
     message = function(m) invokeRestart("muffleMessage"))
-  if (length(msgs))
-    warning("lme4 fit for ", what, ": ", paste(unique(trimws(msgs)), collapse = "; "), call. = FALSE)
-  fit
 }
 
 # A positive-definite version of an lme4 block covariance: SDs floored at 1% of
@@ -411,9 +407,9 @@ regularizeCovariance <- function(S, what) {
   sds <- sqrt(pmax(diag(S), 0))
   if (max(sds) <= 0) stop("All random-effect variances of the lme4 fit for ", what, " are zero.", call. = FALSE)
   k <- nrow(S)
-  R <- diag(k)
-  for (i in seq_len(k)) for (j in seq_len(k)) if (i != j && sds[i] > 0 && sds[j] > 0)
-    R[i, j] <- S[i, j] / (sds[i] * sds[j])
+  R <- S / tcrossprod(sds)
+  R[!is.finite(R)] <- 0         # an effect with SD 0 has no correlation
+  diag(R) <- 1
   R2 <- pmin(pmax(R, -0.95), 0.95); diag(R2) <- 1
   sds2 <- pmax(sds, 0.01 * max(sds))
   S2 <- R2 * tcrossprod(sds2)
@@ -479,18 +475,12 @@ effectSds <- function(p, data, effects, blk, prior) {
   what <- dataPriorWhat(p, blk)
   fit <- lme4BlockFit(p, data, what, prior, "a numeric parameter")
   vc <- lme4::VarCorr(fit)
-  grp <- vapply(names(vc), varCorrGroup, "")
+  blocks <- lapply(which(varCorrGroup(names(vc)) == blk$group), function(j) as.matrix(vc[[j]]))
   s <- vapply(effects, function(e) {
-    hit <- NA_real_
-    for (exact in c(TRUE, FALSE)) for (j in which(grp == blk$group)) {
-      m <- as.matrix(vc[[j]])
-      if (!e %in% rownames(m) || (exact && nrow(m) != 1L)) next
-      hit <- sqrt(max(m[e, e], 0))
-      break
-    }
-    if (is.na(hit)) stop("No random effect `", e, "` | ", blk$group, " in the lme4 fit for ", what, ".",
+    m <- Find(function(m) e %in% rownames(m), blocks)
+    if (is.null(m)) stop("No random effect `", e, "` | ", blk$group, " in the lme4 fit for ", what, ".",
                          call. = FALSE)
-    hit
+    sqrt(max(m[e, e], 0))
   }, 0)
   glmm <- inherits(fit, "glmerMod")
   ref <- if (glmm) 1 else stats::sigma(fit)

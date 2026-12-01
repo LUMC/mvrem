@@ -40,12 +40,11 @@ autoNcol <- function(np, ncol = NULL) {
   if (np <= 2) np else if (np <= 6) 2L else 3L
 }
 
-# Base graphics: a grid of `np` panels (`ncol` columns, default autoNcol()); returns the old
-# `par()` settings for on.exit().
-# Draw `np` base-graphics panels: `draw(i)` draws panel i on the grid of panelLayout(), whose
-# settings are restored afterwards.
+# Draw `np` base-graphics panels: `draw(i)` draws panel i on a grid of `ncol` columns (default
+# autoNcol()); the graphics settings are restored afterwards.
 withPanels <- function(np, ncol, draw) {
-  op <- panelLayout(np, ncol)
+  ncol <- autoNcol(np, ncol)
+  op <- graphics::par(mfrow = c(ceiling(np / ncol), ncol), mar = c(4, 4, 2.5, 1), mgp = c(2.4, 0.8, 0))
   on.exit(graphics::par(op), add = TRUE)
   for (i in seq_len(np)) draw(i)
   invisible()
@@ -60,11 +59,6 @@ panelFrame <- function(pn, hline = pn$hline, vline = pn$vline, xlim = pn$xlim, y
   if (!is.null(hline)) graphics::abline(h = hline, lty = 3, col = b$reference)
   if (!is.null(vline)) graphics::abline(v = vline, lty = 3, col = b$reference)
   if (!is.null(pn$note)) graphics::mtext(pn$note, side = 3, adj = 1, line = 0.1, cex = 0.6)
-}
-
-panelLayout <- function(np, ncol = NULL) {
-  ncol <- autoNcol(np, ncol)
-  graphics::par(mfrow = c(ceiling(np / ncol), ncol), mar = c(4, 4, 2.5, 1), mgp = c(2.4, 0.8, 0))
 }
 
 # Base graphics: an empty panel with only a title (e.g. a time variable missing in an equation).
@@ -148,17 +142,14 @@ linesLegend <- function(haveFit, kinds = c(obs = "obs", obsMean = "obsMean"),
                        plotColors$accent, 1, 0, pch = 1)))
 }
 
-# The legend in the widget's format (htmlPlot(legend = )).
-widgetLegend <- function(entries) lapply(entries, function(e) e[c("kind", "label", "color", "dash", "shape")])
-
-# The legend in base graphics (top left of the first panel).
-baseLegend <- function(entries) {
-  graphics::legend("topleft", bty = "n", cex = 0.75, seg.len = 1.5,
+# The legend in base graphics (by default top left of the first panel).
+baseLegend <- function(entries, pos = "topleft") {
+  graphics::legend(pos, bty = "n", cex = 0.75, seg.len = 1.5,
                    legend = vapply(entries, `[[`, "", "label"),
                    col = vapply(entries, `[[`, "", "col"),
                    lwd = vapply(entries, `[[`, 0, "lwd"),
                    lty = vapply(entries, `[[`, 0, "lty"),
-                   pch = vapply(entries, function(e) if (is.null(e$pch)) NA_real_ else e$pch, 0))
+                   pch = vapply(entries, `[[`, 0, "pch"))
 }
 
 # ---- line panels (base graphics) -------------------------------------------------------------
@@ -189,7 +180,7 @@ drawLinesPanels <- function(d, ncol, entries) {
       # colorBy / shapeBy: points by their level; the line coloured too when the level is the same at all points
       sc <- seriesStyle(s, spec, b$subject); pc <- sc$points; lc <- sc$line
       if (connect) graphics::lines(s$x, s$y, col = lc, lwd = 0.8)
-      graphics::points(s$x, s$y, col = pc, pch = sc$pch, cex = 0.5 * if (is.null(s$size)) 1 else s$size)
+      graphics::points(s$x, s$y, col = pc, pch = sc$pch, cex = 0.5 * (s$size %||% 1))
       if (pn$useFit && pn$grouped) graphics::lines(s$x, s$fit, col = b$fit, lwd = 1.2, lty = 3)
       if (pn$useFit && !pn$grouped) graphics::points(s$x, s$fit, col = b$fit, pch = 16, cex = 0.4)
     }
@@ -308,24 +299,15 @@ groupLegends <- function(spec) {
   }
 }
 
-# Base graphics: the colour of each value `vals` of the colour variable (`default` when no
-# variable is selected, the value is missing or the series has no such variable).
-colorOf <- function(vals, spec, default) {
-  v <- spec$color
-  if (is.null(v) || is.null(vals)) return(rep(default, max(1L, length(vals))))
+# Base graphics: the style (`values`, recycled over the levels) of each value `vals` of the
+# variable `v` of the group spec: `default` when no variable is selected, the value is missing
+# or the series has no such variable; `n` values when `vals` is NULL.
+styleOf <- function(vals, v, spec, values, default, n = length(vals)) {
+  if (is.null(v) || is.null(vals)) return(rep(default, max(1L, n)))
   k <- match(vals, spec$levels[[v]])
-  out <- spec$palette[(k - 1L) %% length(spec$palette) + 1L]
+  out <- values[(k - 1L) %% length(values) + 1L]
   out[is.na(k)] <- default
   out
 }
-
-# Base graphics: the pch of each value `vals` of the shape variable (16 when none is selected,
-# the value is missing or the series has no such variable); `n` values when `vals` is NULL.
-pchOf <- function(vals, spec, n) {
-  v <- spec$shape
-  if (is.null(v) || is.null(vals)) return(rep(16, max(1L, n)))
-  k <- match(vals, spec$levels[[v]])
-  out <- unname(plotShapes)[(k - 1L) %% length(plotShapes) + 1L]
-  out[is.na(k)] <- 16
-  out
-}
+colorOf <- function(vals, spec, default) styleOf(vals, spec$color, spec, spec$palette, default)
+pchOf <- function(vals, spec, n) styleOf(vals, spec$shape, spec, unname(plotShapes), 16, n)

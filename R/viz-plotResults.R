@@ -106,22 +106,22 @@ plotRandomPairs <- function(x, re, ncol, interactive, colorBy = NULL, shapeBy = 
   prep <- plotData(x)
   groups <- groupSpec(prep, colorBy, shapeBy)
   pairs <- list()
-  # one key per (response, group); "\r" does not occur in variable names, so the pairs stay apart
-  for (key in unique(paste(re$response, re$group, sep = "\r"))) {
-    d <- re[paste(re$response, re$group, sep = "\r") == key, ]
+  # one table per (response, group), in the order of appearance ("\r" does not occur in names)
+  key <- paste(re$response, re$group, sep = "\r")
+  for (d in split(re, factor(key, unique(key)))) {
     terms <- unique(d$label)
     if (length(terms) < 2L) next
-    for (i in seq_len(length(terms) - 1L)) for (j in (i + 1L):length(terms)) {
-      a <- d[d$label == terms[i], ]
-      b <- d[d$label == terms[j], ]
+    for (tm in utils::combn(terms, 2L, simplify = FALSE)) {
+      a <- d[d$label == tm[1L], ]
+      b <- d[d$label == tm[2L], ]
       lev <- intersect(a$level, b$level)
       pairs[[length(pairs) + 1L]] <- c(list(
-        title = paste0(d$response[1L], ": ", terms[i], " + ", terms[j], " | ", d$group[1L]), level = lev,
+        title = paste0(d$response[1L], ": ", tm[1L], " + ", tm[2L], " | ", d$group[1L]), level = lev,
         x = a$mean[match(lev, a$level)], y = b$mean[match(lev, b$level)],
         cv = subjectGroupValues(prep, d$group[1L], lev, groups$vars),
-        xlab = paste0("posterior mean of ", terms[i], " | ", d$group[1L]),
-        ylab = paste0("posterior mean of ", terms[j], " | ", d$group[1L])),
-        pairEllipses(vc, d$response[1L], d$group[1L], terms[i], terms[j], x$inla$naming))
+        xlab = paste0("posterior mean of ", tm[1L], " | ", d$group[1L]),
+        ylab = paste0("posterior mean of ", tm[2L], " | ", d$group[1L])),
+        pairEllipses(vc, d$response[1L], d$group[1L], tm[1L], tm[2L], x$inla$naming))
     }
   }
   if (!length(pairs)) stop("`type = \"pairs\"` needs a block with at least two effects.", call. = FALSE)
@@ -141,9 +141,10 @@ plotRandomPairs <- function(x, re, ncol, interactive, colorBy = NULL, shapeBy = 
       pn
     })
     legend <- if (haveEllipse)
-      list(list(kind = "ellipse", label = "95% ellipse (posterior-mean SDs and correlation)",
+      list(list(kind = "ellipse", label = "95% region of the random effects (estimated SDs, correlation)",
                 color = ellipseCol, dash = ""),
-           list(kind = "ellipseBound", label = "correlation at its 95% bounds", color = ellipseCol, dash = "4 3"))
+           list(kind = "ellipseBound", label = "the same, correlation at the ends of its 95% interval",
+                color = ellipseCol, dash = "4 3"))
     return(htmlPlot(ps, autoNcol(length(ps), ncol), legend, linked = TRUE, search = "subject",
                     groupBy = groups))
   }
@@ -272,7 +273,7 @@ densityPanels <- function(panels, ncol, interactive, vline = NULL, x = NULL) {
 }
 
 # Forest plot: estimates with 95% intervals, one row per label, the first on top. With `labels`
-# (term names) the left margin grows with the longest one, overriding panelLayout()'s margin for
+# (term names) the left margin grows with the longest one, overriding withPanels()'s margin for
 # its panel; without them (the caterpillar of random effects: many thin rows) the rows are
 # unlabelled, with `ylab`.
 forestPlot <- function(tab, labels, main, ylab = "") {

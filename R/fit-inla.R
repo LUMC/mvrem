@@ -163,6 +163,13 @@ fixedEffectsTable <- function(x) {
   out
 }
 
+# One row of latentHyperRows().
+latentHyperRow <- function(.inla, response, parameter, type, short, link = NA, group = NA,
+                           effect = NA, effect2 = NA, block = NA, internal = NA, by = NA, at = NA, mod = NA)
+  data.frame(.inla = .inla, response = response, parameter = parameter, type = type, short = short,
+             link = link, group = group, effect = effect, effect2 = effect2, block = block,
+             internal = internal, by = by, at = at, mod = mod, stringsAsFactors = FALSE)
+
 # The latent-field hyperparameters the model gives INLA, one row per INLA row name
 # (`.inla`) with mvrem's labels: per random block either `Precision for <index>` (a single
 # effect; each effect of a `||` block is its own block) or, for a correlated block of k
@@ -173,40 +180,37 @@ fixedEffectsTable <- function(x) {
 # `.inla` (the row of `summary.hyperpar` / `marginals.hyperpar`), `internal` (the name of the
 # internal marginal, log precision) and `short` ("prec", "rho", "beta").
 latentHyperRows <- function(inl) {
-  effLabel <- function(e) effectLabel(e, inl$naming)
   rows <- list()
-  add <- function(.inla, response, parameter, type, short, link = NA, group = NA, effect = NA,
-                  effect2 = NA, block = NA, internal = NA, by = NA, at = NA, mod = NA)
-    rows[[length(rows) + 1L]] <<- data.frame(
-      .inla = .inla, response = response, parameter = parameter, type = type, short = short,
-      link = link, group = group, effect = effect, effect2 = effect2, block = block,
-      internal = internal, by = by, at = at, mod = mod, stringsAsFactors = FALSE)
   for (r in names(inl$random)) for (i in seq_along(inl$random[[r]])) {
     b <- inl$random[[r]][[i]]
     k <- length(b$effects)
     if (k == 1L) {
-      add(paste0("Precision for ", b$index), r, paste0("precision of ", effectGroupLabel(b$effects, b$group, inl$naming)),
-          "random", "prec", group = b$group, effect = b$effects, block = i,
-          internal = paste0("Log precision for ", b$index))
+      rows[[length(rows) + 1L]] <- latentHyperRow(
+        paste0("Precision for ", b$index), r,
+        paste0("precision of ", effectGroupLabel(b$effects, b$group, inl$naming)), "random", "prec",
+        group = b$group, effect = b$effects, block = i, internal = paste0("Log precision for ", b$index))
       next
     }
     for (j in seq_len(k))
-      add(paste0("Precision for ", b$index[1L], " (component ", j, ")"), r,
-          paste0("precision of ", effectGroupLabel(b$effects[j], b$group, inl$naming)), "random", "prec",
-          group = b$group, effect = b$effects[j], block = i,
-          internal = paste0("Log precision for ", b$index[1L], " (component ", j, ")"))
+      rows[[length(rows) + 1L]] <- latentHyperRow(
+        paste0("Precision for ", b$index[1L], " (component ", j, ")"), r,
+        paste0("precision of ", effectGroupLabel(b$effects[j], b$group, inl$naming)), "random", "prec",
+        group = b$group, effect = b$effects[j], block = i,
+        internal = paste0("Log precision for ", b$index[1L], " (component ", j, ")"))
     for (i2 in seq_len(k - 1L)) for (j in (i2 + 1L):k)
-      add(paste0("Rho", i2, ":", j, " for ", b$index[1L]), r,
-          paste0("correlation of ", effectGroupLabel(b$effects[c(i2, j)], b$group, inl$naming)),
-          "random", "rho", group = b$group, effect = b$effects[i2], effect2 = b$effects[j], block = i)
+      rows[[length(rows) + 1L]] <- latentHyperRow(
+        paste0("Rho", i2, ":", j, " for ", b$index[1L]), r,
+        paste0("correlation of ", effectGroupLabel(b$effects[c(i2, j)], b$group, inl$naming)),
+        "random", "rho", group = b$group, effect = b$effects[i2], effect2 = b$effects[j], block = i)
   }
   for (sc in inl$scaled) {
     by <- byLabel(sc$by, sc$level)
-    at <- if (is.null(sc$at)) NA_character_ else sc$at
-    mod <- if (is.null(sc$mod)) NA_character_ else sc$mod
-    add(paste0("Beta for ", sc$index), sc$out,
-        paste0("gamma (", linkLabel(sc$long, sc$out), variantSuffix(at, by), ")", modSuffix(mod)),
-        "association", "beta", link = sc$long, by = by, at = at, mod = mod)
+    at <- sc$at %||% NA_character_
+    mod <- sc$mod %||% NA_character_
+    rows[[length(rows) + 1L]] <- latentHyperRow(
+      paste0("Beta for ", sc$index), sc$out,
+      paste0("gamma (", linkLabel(sc$long, sc$out), variantSuffix(at, by), ")", modSuffix(mod)),
+      "association", "beta", link = sc$long, by = by, at = at, mod = mod)
   }
   bindRows(rows, data.frame(.inla = character(), response = character(), parameter = character(),
                             type = character(), short = character(), link = character(),
@@ -273,7 +277,7 @@ hyperTable <- function(x) {
       if (isTRUE(inl$survival[r]) && !is.null(h$short.name) && grepl("^beta[0-9]+$", h$short.name)) next
       k <- k + 1L
       if (k > n) break
-      short <- if (is.null(h$short.name)) "hyper" else h$short.name
+      short <- h$short.name %||% "hyper"
       lab$response[k] <- r
       lab$type[k] <- "family"
       lab$short[k] <- short

@@ -7,7 +7,7 @@
 buildInlaFormula(
   forms,
   data,
-  naming = getOption("mvrem.naming", namingScheme()),
+  naming = namingScheme(),
   zeroLogPrec = defaultZeroLogPrec
 )
 }

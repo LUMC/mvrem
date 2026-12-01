@@ -768,6 +768,13 @@ test_that("latexEquation(annotate = 'tooltip'): notes for data, responses, fitte
   expect_match(tex, "\\htmlData{par=beta distribution,note=", fixed = TRUE)
 })
 
+test_that("zeroEntries(): the note gives the fixed precision of each zero field, not always exp(-6)", {
+  m <- jsm(ltForms(), data = ltData(), fit = FALSE, control = list(zeroLogPrec = -8))
+  notes <- unlist(lapply(zeroEntries(m), `[[`, "note"))
+  expect_true(any(notes == "fixed at exp(-8) (not estimated)"))
+  expect_false(any(grepl("exp(-6)", notes, fixed = TRUE)))
+})
+
 test_that("latexEquation(annotate = 'tooltip'): specifics of the 'multi' and 'surv' fixtures", {
   tex <- latexEquation(fxModel("multi"), annotate = "tooltip")
   expect_match(tex, "\\htmlData{par=variable grp,note=3 levels: a b c}{\\mathit{grp}_{i}}", fixed = TRUE)

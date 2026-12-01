@@ -296,10 +296,10 @@ test_that("predict(): the weight variable is optional in newdata (set to 1)", {
   skip_if(is.null(inlaFit(f$w)), "INLA fit failed")
   nd <- data.frame(id = c("S001", "NEW"), t = c(2.5, 0), stringsAsFactors = FALSE)
   p <- suppressMessages(predict(f$w, nd, response = "x"))
-  expect_equal(nrow(p), 2L)
-  expect_false("w" %in% names(p))
-  expect_true(all(is.finite(p$mean)))
-  refit <- attr(p, "model")
+  expect_equal(nrow(p$table), 2L)
+  expect_false("w" %in% names(p$table))
+  expect_true(all(is.finite(p$table$mean)))
+  refit <- p$model
   newRows <- utils::tail(refit$data$long$x, 2)
   expect_equal(newRows$w, c(1, 1))
   # the inla() scale of the new rows: 1

@@ -111,14 +111,10 @@ collectFormulas <- function(form = NULL, family = NULL, prior = NULL) {
   checkOutcomeCovariates(out, long, latent)
   latent <- lapply(latent, addLinkVariables, long = long, latent = latent)
   out <- lapply(out, addLinkVariables, long = long, latent = latent)
-  fams <- attachFamilies(out, long, family, latent)
-  out <- fams$out
-  long <- fams$long
-  latent <- fams$latent
-  pri <- attachFixedPriors(list(out = out, long = long, latent = latent), prior)
-  out <- pri$out
-  long <- pri$long
-  latent <- pri$latent
+  parts <- attachFixedPriors(attachFamilies(out, long, family, latent), prior)
+  out <- parts$out
+  long <- parts$long
+  latent <- parts$latent
 
   # the order in which the formulae were passed: every result of a model follows it
   # (modelResponses())
@@ -130,7 +126,7 @@ collectFormulas <- function(form = NULL, family = NULL, prior = NULL) {
 
 # The latent equations of a collectFormulas() result / model parts (empty list if none; objects
 # built before E38 have no `latent`).
-latentParts <- function(z) if (is.null(z$latent)) list() else z$latent
+latentParts <- function(z) z$latent %||% list()
 
 # The longitudinal responses an outcome is linked to: the targets of its scaled() terms,
 # in the order written (empty for a longitudinal formula or an outcome without scaled()).
@@ -142,7 +138,7 @@ evalInData <- function(p, expr, df) eval(expr, df, environment(p$formula))
 reGroups <- function(p) vapply(p$re, `[[`, "", "group")
 # The family of a parsed formula (collectFormulas() attaches one; a standalone parsed formula
 # has none: the default Gaussian).
-formulaFamily <- function(p) if (is.null(p$family)) defaultFamily() else p$family
+formulaFamily <- function(p) p$family %||% defaultFamily()
 # The variables a formula needs in its data: its own (response, covariates, groups, aux) and
 # the link variables (an outcome's zero equations); `response = FALSE` leaves the response out.
 formulaVariables <- function(p, response = TRUE) {
@@ -170,7 +166,7 @@ checkScaledTargets <- function(out, long, latent = list(), survivalAlone = FALSE
     }
     # T54: one marker may be linked several times with different `at` (two landmark ages)
     keys <- paste(targets, vapply(o$scaled, function(s) deparse1(s$at), ""),
-                  vapply(o$scaled, function(s) if (is.null(s$mod)) "" else s$mod, ""))
+                  vapply(o$scaled, function(s) s$mod %||% "", ""))
     dupT <- unique(targets[duplicated(keys)])
     if (length(dupT))
       stop("scaled() in formula for '", o$response, "' is given more than once for: ",
@@ -280,7 +276,7 @@ attachFamilies <- function(out, long, family, latent = list()) {
     if (!is.null(spec) && !inherits(spec, "mvremLatentSpec"))
       stop("'", r, "' is a latent equation (it has no observations): its entry in `family` must ",
            "be latentSpec(...), not a family.", call. = FALSE)
-    latent[[r]]$spec <- if (is.null(spec)) latentSpec() else spec
+    latent[[r]]$spec <- spec %||% latentSpec()
   }
   isSpec <- vapply(family, inherits, NA, "mvremLatentSpec")
   if (any(isSpec[!names(family) %in% names(latent)]))
@@ -358,24 +354,22 @@ checkNotPairStyle <- function(x, arg) {
 #' @export
 splitFormulas <- function(form) splitParsed(form)[c("out", "long")]
 
-# splitFormulas() with what it parsed: `isOut` per formula and `parsed` (the parsed formulae,
-# in the order given), so that collectFormulas() does not parse them again.
+# splitFormulas() with the parsed formulae (`parsed`, in the order given), so that
+# collectFormulas() does not parse them again.
 splitParsed <- function(form) {
   if (inherits(form, "formula")) form <- list(form)
-  if (!is.list(form) || !length(form) ||
-      !all(vapply(form, function(f) inherits(f, "formula"), NA)))
+  if (!is.list(form) || !length(form) || !all(vapply(form, inherits, NA, "formula")))
     stop("`form` must be a formula or a non-empty list of formulae.", call. = FALSE)
   form <- unname(form)
-  # E38: `latent(eta) ~ ...` is a latent equation (it may have scaled() terms too)
-  lhsCall <- function(f) if (length(f) == 3L) parseLhs(f[[2L]])$response else NULL
-  isLatent <- vapply(form, function(f) isLatentLhs(lhsCall(f)), NA)
-  isOut <- !isLatent & vapply(form, function(f)
-    isOutcomeLhs(lhsCall(f)) || hasCall(f[[length(f)]], "scaled"), NA)
-  parsed <- lapply(seq_along(form), function(i)
-    parseJsmFormula(form[[i]], if (isLatent[i]) "latent" else if (isOut[i]) "out" else "long"))
+  # the role comes from the syntax: a scaled() term makes an outcome; parseJsmFormula() turns
+  # `outcome()` / `latent()` on the left-hand side into "out" / "latent" (E38)
+  parsed <- lapply(form, function(f)
+    parseJsmFormula(f, if (length(f) == 3L && hasCall(f[[3L]], "scaled")) "out" else "long"))
+  part <- vapply(parsed, `[[`, "", "part")
+  isOut <- part == "out"
+  isLatent <- part == "latent"
   resp <- vapply(parsed, `[[`, "", "response")
-  res <- list(out = form[isOut], long = form[!isOut & !isLatent], latent = form[isLatent],
-              isOut = isOut, isLatent = isLatent, parsed = parsed)
+  res <- list(out = form[isOut], long = form[part == "long"], parsed = parsed)
   # duplicated responses: reported by collectFormulas()
   if (anyDuplicated(resp)) return(res)
   showForm <- function(i) paste0("`", deparse1(form[[i]]), "`")
@@ -418,10 +412,9 @@ checkFamilyList <- function(family, argName) {
   if (inherits(family, "mvremFamily"))
     stop("`", argName, "` must be a named list of families, e.g. list(y = ",
          family$kind, "Family()).", call. = FALSE)
-  isName <- function(f) is.character(f) && length(f) == 1L && !is.na(f)
   ok <- if (is.character(family)) !anyNA(family) else
     is.list(family) && all(vapply(family, function(f)
-      inherits(f, c("mvremFamily", "mvremLatentSpec")) || isName(f), NA))
+      inherits(f, c("mvremFamily", "mvremLatentSpec")) || isString(f), NA))
   if (!ok)
     stop("`", argName, "` must be a named list of family objects (see ?families) or ",
          "INLA likelihood names.", call. = FALSE)
@@ -560,10 +553,10 @@ parseJsmFormula <- function(formula, part = c("out", "long", "latent")) {
   lhsParts <- parseLhs(formula[[2L]])
   # E38: `latent(eta) ~ ...` is an unobserved latent equation whatever part it was given in
   # (the role is decided by the syntax, as for outcomes and longitudinal formulae)
-  if (isLatentLhs(lhsParts$response)) {
+  if (isCallTo(lhsParts$response, "latent")) {
     part <- "latent"
     lhsParts <- parseLatentLhs(lhsParts)
-  } else if (isOutcomeLhs(lhsParts$response)) {
+  } else if (isCallTo(lhsParts$response, "outcome")) {
     # `outcome(z) ~ ...`: an outcome, also without scaled() terms
     if (part == "latent")
       stop("A latent equation needs `latent(name)` on the left-hand side (found '",
@@ -596,12 +589,12 @@ parseJsmFormula <- function(formula, part = c("out", "long", "latent")) {
     e <- tm$expr
     # B3: any number of brackets around a bar term is a random-effect block (as in lme4)
     inner <- stripParens(e)
-    if (is.call(e) && identical(e[[1L]], quote(re))) {
+    if (isCallTo(e, "re")) {
       blk <- parseRe(e, env, response)
       checkNestedGroup(blk$term, response, e)
       re[[length(re) + 1L]] <- blk
       keep[[length(keep) + 1L]] <- list(expr = call("(", lme4Bar(blk$term)), sign = tm$sign)
-    } else if (is.call(e) && identical(e[[1L]], quote(scaled))) {
+    } else if (isCallTo(e, "scaled")) {
       if (part == "long")
         stop("scaled() is only allowed in outcome and latent formulae (found in formula for '",
              response, "').", call. = FALSE)
@@ -617,7 +610,7 @@ parseJsmFormula <- function(formula, part = c("out", "long", "latent")) {
              response, "').", call. = FALSE)
       s$mod <- si$mod
       scaled[[length(scaled) + 1L]] <- s
-    } else if (isBar(inner)) {
+    } else if (isCallTo(inner, c("|", "||"))) {
       checkNestedGroup(inner, response)
       re[[length(re) + 1L]] <- makeReBlock(inner, list())
       keep[[length(keep) + 1L]] <- list(expr = call("(", lme4Bar(inner)), sign = tm$sign)
@@ -671,18 +664,11 @@ parseJsmFormula <- function(formula, part = c("out", "long", "latent")) {
 # `scaled(x):z` or `z:scaled(x)` (T54) -> list(scaled = the scaled() call, mod = "z"); NULL for any
 # other term.
 scaledInteraction <- function(e) {
-  if (!is.call(e) || !identical(e[[1L]], quote(`:`)) || length(e) != 3L) return(NULL)
-  isS <- function(a) is.call(a) && identical(a[[1L]], quote(scaled))
-  if (isS(e[[2L]]) && is.name(e[[3L]])) return(list(scaled = e[[2L]], mod = as.character(e[[3L]])))
-  if (isS(e[[3L]]) && is.name(e[[2L]])) return(list(scaled = e[[3L]], mod = as.character(e[[2L]])))
+  if (!isCallTo(e, ":") || length(e) != 3L) return(NULL)
+  if (isCallTo(e[[2L]], "scaled") && is.name(e[[3L]])) return(list(scaled = e[[2L]], mod = as.character(e[[3L]])))
+  if (isCallTo(e[[3L]], "scaled") && is.name(e[[2L]])) return(list(scaled = e[[3L]], mod = as.character(e[[2L]])))
   NULL
 }
-
-# `latent(eta)` on the left-hand side of a formula (E38).
-isLatentLhs <- function(e) is.call(e) && identical(e[[1L]], quote(latent))
-
-# `outcome(z)` on the left-hand side of a formula: an outcome, with or without scaled() terms.
-isOutcomeLhs <- function(e) is.call(e) && identical(e[[1L]], quote(outcome))
 
 # The left-hand side `outcome(expr)` -> `expr` as the response; family inputs may follow outside
 # (`outcome(k) | trials(n)`) or inside (`outcome(k | trials(n))`), not both.
@@ -729,7 +715,7 @@ auxTerms <- c("trials", "exposure", "event", "weights")
 
 # Split the left-hand side into the response expression and the family inputs.
 parseLhs <- function(e) {
-  if (!(is.call(e) && identical(e[[1L]], quote(`|`))))
+  if (!isCallTo(e, "|"))
     return(list(response = e, aux = list()))
   aux <- list()
   for (tm in flattenTerms(e[[3L]])) {
@@ -750,31 +736,27 @@ parseLhs <- function(e) {
 
 # Split a RHS expression into additive terms, keeping track of the sign.
 flattenTerms <- function(e, sign = 1L) {
-  if (is.call(e) && identical(e[[1L]], quote(`+`))) {
+  if (isCallTo(e, "+")) {
     if (length(e) == 2L) return(flattenTerms(e[[2L]], sign))
     return(c(flattenTerms(e[[2L]], sign), flattenTerms(e[[3L]], sign)))
   }
-  if (is.call(e) && identical(e[[1L]], quote(`-`))) {
+  if (isCallTo(e, "-")) {
     if (length(e) == 2L) return(flattenTerms(e[[2L]], -sign))
     return(c(flattenTerms(e[[2L]], sign), flattenTerms(e[[3L]], -sign)))
   }
   list(list(expr = e, sign = sign))
 }
 
-isBar <- function(e) {
-  is.call(e) && (identical(e[[1L]], quote(`|`)) || identical(e[[1L]], quote(`||`)))
-}
-
 # Remove any number of enclosing parentheses: ((1 | id)) -> 1 | id.
 stripParens <- function(e) {
-  while (is.call(e) && identical(e[[1L]], quote(`(`)) && length(e) == 2L) e <- e[[2L]]
+  while (isCallTo(e, "(") && length(e) == 2L) e <- e[[2L]]
   e
 }
 
 # TRUE if the expression contains a call to one of `fns` (a variable of that name is not a call).
 hasCall <- function(e, fns) {
   if (!is.call(e)) return(FALSE)
-  if (is.name(e[[1L]]) && as.character(e[[1L]]) %in% fns) return(TRUE)
+  if (isCallTo(e, fns)) return(TRUE)
   any(vapply(as.list(e), hasCall, NA, fns = fns))
 }
 
@@ -795,7 +777,7 @@ checkNestedGroup <- function(bar, response, call = NULL) {
   if (!hasCall(bar[[3L]], "/")) return(invisible())
   parts <- function(g) {
     g <- stripParens(g)
-    if (is.call(g) && identical(g[[1L]], quote(`/`))) c(parts(g[[2L]]), list(g[[3L]])) else list(g)
+    if (isCallTo(g, "/")) c(parts(g[[2L]]), list(g[[3L]])) else list(g)
   }
   levels <- parts(bar[[3L]])
   groups <- vapply(seq_along(levels), function(i)
@@ -877,7 +859,7 @@ extraParams <- function(args, env, what, response) {
 parseRe <- function(e, env, response) {
   args <- as.list(e)[-1L]
   if (length(args)) args[[1L]] <- stripParens(args[[1L]])  # re((1 | id)) as in lme4 (B3)
-  if (!length(args) || !isBar(args[[1L]]))
+  if (!length(args) || !isCallTo(args[[1L]], c("|", "||")))
     stop("The first argument of re() must be a random-effects term like `1 + t | id` ",
          "(formula for '", response, "').", call. = FALSE)
   a <- termArguments(args, env, "re", response, priorOk = function(pr) pr$target != "coef",
@@ -949,7 +931,7 @@ parseScaled <- function(e, env, response) {
 # evaluates x, as unevaluated expressions of the outcome's data (`t = 0`, `t = t - 1`, `t = tBase`):
 # a named list of expressions.
 parseAt <- function(e, target, response) {
-  ok <- is.call(e) && identical(e[[1L]], quote(list)) && length(e) > 1L
+  ok <- isCallTo(e, "list") && length(e) > 1L
   nms <- if (ok) names(as.list(e)[-1L]) else NULL
   if (!ok || is.null(nms) || any(nms == "") || anyDuplicated(nms))
     stop("`at` in scaled(", target, ") must be a list of named values, e.g. ",

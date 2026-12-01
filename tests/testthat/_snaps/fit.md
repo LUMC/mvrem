@@ -14,13 +14,14 @@
        sd SD t | id # (#) [#, #] 
        correlation corr (Intercept), t | id # (#) [#, #]
        residual residual SD # (#) [#, #] 
+       sd: posterior SD (the Bayesian counterpart of a standard error); #% credible interval
 
 # format(style = 'markdown'): a pipe table, `|` of labels escaped, response on its first row
 
     Code
       cat(maskNumbers(format(et, "markdown", digits = 2)))
     Output
-      | response | parameter | mean (sd) | #% interval |
+      | response | parameter | mean (posterior SD) | #% interval |
       |---|---|---|---|
       | y | (Intercept) | # (#) | [#, #] |
       | | t | # (#) | [#, #] |
@@ -40,7 +41,7 @@
     Output
       \begin{tabular}{llrr}
       \hline
-      response & parameter & mean (sd) & #\% interval \\
+      response & parameter & mean (posterior SD) & #\% interval \\
       \hline
       y & (Intercept) & # (#) & [#, #] \\
        & t & # (#) & [#, #] \\
@@ -62,7 +63,7 @@
     Output
       \begin{array}{llrr}
       \hline
-      \text{response} & \text{parameter} & \text{mean (sd)} & \text{#\% interval} \\
+      \text{response} & \text{parameter} & \text{mean (posterior SD)} & \text{#\% interval} \\
       \hline
       \text{y} & \text{(Intercept)} & #\ (#) & [#,\ #] \\
        & \text{t} & #\ (#) & [#,\ #] \\

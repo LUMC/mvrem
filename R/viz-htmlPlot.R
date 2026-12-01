@@ -88,9 +88,11 @@ widgetPanel <- function(pn, lines, curves = NULL, connect = TRUE, hline = NULL) 
 
 # The widget of subject panels (linked across panels, with the subject search box and the
 # colour / shape dropdowns): the line plots and the predictions.
+# The search box is labelled with the grouping variable ("id"), "subject" without one; the
+# placeholder reads "highlight id" (+ " or clinic" for searchable subject-level variables).
 subjectWidget <- function(panels, ncol, legend, group, groups)
-  htmlPlot(panels, ncol, widgetLegend(legend), linked = TRUE, search = subjectSearchLabel(group),
-           groupBy = groups)
+  htmlPlot(panels, ncol, lapply(legend, `[`, c("kind", "label", "color", "dash", "shape")), linked = TRUE,
+           search = if (is.na(group)) "subject" else group, groupBy = groups)
 
 # panels of plot.mvremModel() (data from plotLinesData(); a survival panel goes to
 # htmlSurvival()) and plotResiduals() (plotResidualsData(); `kinds` renames the observed
@@ -125,9 +127,6 @@ htmlLines <- function(d, ncol, kinds = c(obs = "obs", obsMean = "obsMean"),
                 d$group, d$groups)
 }
 
-# Label of the search box of the subject plots: the grouping variable ("id"), "subject" without one;
-# the placeholder reads "highlight id" (+ " or clinic" for searchable subject-level variables).
-subjectSearchLabel <- function(group) if (is.na(group)) "subject" else group
 
 # panels with one interval per row: posterior mean and 95% interval (caterpillar / forest)
 htmlIntervals <- function(title, id, label, mean, lo, hi, xlab = "posterior mean and 95% interval",

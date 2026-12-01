@@ -16,11 +16,7 @@ survivalPanel <- function(x, r, groups, group, haveFit) {
     warning("No model survival curve for '", r, "': ", conditionMessage(e), call. = FALSE)
     NULL
   })
-  if (is.null(cur)) cur <- do.call(rbind, lapply(levels(sd$level), function(l) {
-    k <- sd$level == l
-    data.frame(response = r, level = l, curve = "km", kaplanMeier(sd$time[k], sd$event[k]),
-               stringsAsFactors = FALSE)
-  }))
+  if (is.null(cur)) cur <- do.call(rbind, lapply(levels(sd$level), kmRows, r = r, sdat = sd))
   cv <- groupColumns(df, groups)
   # censored subjects: the open circle at the Kaplan-Meier value of its level just after its time
   cens <- which(sd$event == 0)
@@ -33,8 +29,7 @@ survivalPanel <- function(x, r, groups, group, haveFit) {
   list(response = r, missing = FALSE, survival = TRUE, title = equationTitle(p),
        xlab = p$lhs, ylab = "survival probability", xlim = c(0, max(sd$time, na.rm = TRUE)),
        ylim = c(0, 1), curves = cur, by = colorBy, censored = censored,
-       note = if (haveFit && any(cur$curve == "model"))
-         survivalNote(attr(cur, "band"), attr(cur, "nsamples")))
+       note = if (haveFit && any(cur$curve == "model")) survivalNote(cur))
 }
 
 # Colour of the curves of level `l` (base graphics): the colour of the level of `by`, black
@@ -44,8 +39,10 @@ survivalColor <- function(groups, by, l, curve) {
   if (curve == "km") plotColors$base$mean else plotColors$accent
 }
 
-# Legend entries of the survival panels (both renderers).
-survivalLegend <- function(haveModel, band) {
+# Legend entries of the survival panels with curves `cur` (both renderers).
+survivalLegendOf <- function(cur) {
+  haveModel <- any(cur$curve == "model")
+  band <- any(is.finite(cur$lower[cur$curve == "model"]))
   c(list(legendEntry("km", "Kaplan-Meier", plotColors$widget$mean, "", plotColors$base$mean, 2, 1),
          legendEntry("censored", "censored", plotColors$widget$mean, "", plotColors$base$mean, 1, 0, pch = 1)),
     if (haveModel) list(legendEntry("surv", "model survival", plotColors$accent, "6 3", plotColors$accent, 2, 2)),
@@ -58,7 +55,7 @@ survivalEntries <- function(d) {
   sv <- Filter(function(pn) isTRUE(pn$survival), d$panels)
   if (!length(sv)) return(list())
   cur <- do.call(rbind, lapply(sv, `[[`, "curves"))
-  survivalLegend(any(cur$curve == "model"), any(is.finite(cur$lower[cur$curve == "model"])))
+  survivalLegendOf(cur)
 }
 
 # Base graphics: the survival panel `pn` of survivalPanel(), with its own legend (bottom left).
@@ -83,11 +80,7 @@ drawSurvivalPanel <- function(pn, groups) {
     l <- if (is.null(pn$by)) "all" else s$cv[[pn$by]]
     graphics::points(s$x, s$y, pch = 1, cex = 0.7, col = survivalColor(groups, pn$by, l, "km"))
   }
-  e <- survivalLegend(any(cur$curve == "model"), any(is.finite(cur$lower[cur$curve == "model"])))
-  graphics::legend("bottomleft", bty = "n", cex = 0.75, seg.len = 1.5,
-                   legend = vapply(e, `[[`, "", "label"), col = vapply(e, `[[`, "", "col"),
-                   lwd = vapply(e, `[[`, 0, "lwd"), lty = vapply(e, `[[`, 0, "lty"),
-                   pch = vapply(e, `[[`, 0, "pch"))
+  baseLegend(survivalLegendOf(cur), "bottomleft")
 }
 
 # Widget: the survival panel `pn` as a widget panel: the curves are hoverable elements (`id`)

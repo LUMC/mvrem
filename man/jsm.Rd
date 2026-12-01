@@ -85,10 +85,10 @@ The formula, families and data are built by this package and cannot be set;
 \item{control}{Rarely needed settings, a named list:
 \itemize{
 \item \code{naming}: the naming scheme of the INLA objects, see \code{\link[=namingScheme]{namingScheme()}} (default
-\code{getOption("mvrem.naming")}, else \code{namingScheme()});
+\code{namingScheme()});
 \item \code{zeroLogPrec}: the fixed log precision of the zero-equation fields (the copies of the
 longitudinal and latent predictors that the links use): small = diffuse, so that they
-follow the zero equations. Default \code{getOption("mvrem.zeroLogPrec")}, else -6 (prior SD
+follow the zero equations. Default -6 (prior SD
 20), for markers of order 1 (see "Scale of the responses"). A latent equation can set its
 own with \code{\link[=latentSpec]{latentSpec()}}.
 }}
@@ -123,6 +123,12 @@ inputs follow the response on the left-hand side, as in brms:
 \code{k | trials(n) ~ ...}, \code{cnt | exposure(pt) ~ ...}, \code{time | event(status) ~ ...}
 and observation weights \code{x | weights(w) ~ ...} (gaussian, Student-t, gamma,
 beta: the precision of row i is multiplied by \code{w[i]}; see \link{families}).
+
+There is no subject argument: the subject is the grouping variable of the random effects,
+and an outcome row is linked to a marker through the variables the two formulae share:
+\code{scaled(x)} evaluates the marker's linear predictor at the outcome row's values of the
+marker's covariates and groups (e.g. \code{id} and \code{t}), which must therefore be columns of
+the outcome's data.
 
 The formulae are given as one list (\code{form}): outcomes are the formulae with
 \code{scaled()} terms (see \code{\link[=splitFormulas]{splitFormulas()}}); an outcome without one is written

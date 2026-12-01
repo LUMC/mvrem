@@ -118,11 +118,11 @@ diagramLinks <- function(outs) {
   rows <- lapply(Filter(function(o) length(o$scaled) > 0L, outs), function(o)
     data.frame(from = scaledTargets(o), to = o$response,
                prior = vapply(o$scaled, function(s) !is.null(s$prior) || length(s$params) > 0L, NA),
-               coef = vapply(o$scaled, function(s) if (is.null(s$coef)) NA_real_ else s$coef, 0),
-               by = vapply(o$scaled, function(s) if (is.null(s$by)) NA_character_ else s$by, ""),
+               coef = vapply(o$scaled, function(s) s$coef %||% NA_real_, 0),
+               by = vapply(o$scaled, function(s) s$by %||% NA_character_, ""),
                at = vapply(o$scaled, function(s) if (is.null(s$at)) NA_character_ else
                  paste(names(s$at), "=", vapply(s$at, deparse1, ""), collapse = ", "), ""),
-               mod = vapply(o$scaled, function(s) if (is.null(s$mod)) NA_character_ else s$mod, ""), n = 1L,
+               mod = vapply(o$scaled, function(s) s$mod %||% NA_character_, ""), n = 1L,
                stringsAsFactors = FALSE))
   links <- bindRows(rows, data.frame(from = character(), to = character(), prior = logical(),
                                      coef = numeric(), by = character(), at = character(),

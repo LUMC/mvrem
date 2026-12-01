@@ -43,11 +43,14 @@ annot <- function(sym, key) {
 # Vectorised over the parts like paste(); a NULL part counts as "" (a standalone
 # formula has no response name).
 annotKey <- function(kind, ...) {
-  parts <- lapply(list(...), function(x) if (is.null(x)) "" else x)
+  parts <- lapply(list(...), function(x) x %||% "")
   do.call(paste, c(list(kind), parts, sep = "|"))
 }
 
 distKey <- function(name) annotKey("dist", name)
+
+# `\left( ... \right)` around the pasted arguments.
+latexParen <- function(...) paste0("\\left(", paste0(...), "\\right)")
 
 # R expression -> LaTeX; variables get the observation index obs (NULL: none).
 exprLatex <- function(e, obs = "i") {
@@ -56,9 +59,8 @@ exprLatex <- function(e, obs = "i") {
   fn <- as.character(e[[1L]])
   a <- as.list(e)[-1L]
   arg <- function(k) exprLatex(a[[k]], obs)
-  paren <- function(x) paste0("\\left(", x, "\\right)")
   switch(fn,
-    "(" = paren(arg(1L)),
+    "(" = latexParen(arg(1L)),
     "I" = arg(1L),
     "+" = if (length(a) == 1L) arg(1L) else paste(arg(1L), "+", arg(2L)),
     "-" = if (length(a) == 1L) paste0("-", arg(1L)) else paste(arg(1L), "-", arg(2L)),
@@ -67,9 +69,9 @@ exprLatex <- function(e, obs = "i") {
     "^" = paste0("{", arg(1L), "}^{", arg(2L), "}"),
     "sqrt" = paste0("\\sqrt{", arg(1L), "}"),
     "abs" = paste0("\\left|", arg(1L), "\\right|"),
-    "log" = , "exp" = , "sin" = , "cos" = , "tan" = paste0("\\", fn, paren(arg(1L))),
+    "log" = , "exp" = , "sin" = , "cos" = , "tan" = paste0("\\", fn, latexParen(arg(1L))),
     paste0("\\mathrm{", escapeLatex(fn), "}",
-           paren(paste(vapply(seq_along(a), arg, ""), collapse = ", ")))
+           latexParen(paste(vapply(seq_along(a), arg, ""), collapse = ", ")))
   )
 }
 
@@ -88,13 +90,10 @@ latexName <- function(name, idx = NULL) {
   if (length(sub)) paste0(base, "_{", sub, "}") else base
 }
 
-# A number with `digits` significant digits as text (NA as `na`); every display of an estimate
-# goes through it (estimatesTable(), the LaTeX tooltips, numLatex()).
 # The annotated normal-distribution symbol (random effects, u fields, Gaussian priors).
 normalSymbol <- function() annot("\\mathcal{N}", distKey("normal"))
 
-# Left-hand side of a random-effect block as a one-sided formula (`~ 1 + t`), and the
-# block's design columns (effects) on the data df (term labels without data).
+# Left-hand side of a random-effect block as a one-sided formula (`~ 1 + t`).
 blockLhs <- function(blk, p) stats::as.formula(call("~", blk$term[[2L]]), env = environment(p$formula))
 
 latexState <- new.env(parent = emptyenv())
@@ -133,6 +132,8 @@ htmlDataString <- function(e, digits) {
   paste0(names(pairs), "=", pairs, collapse = ",")
 }
 
+# A number with `digits` significant digits as text (NA as `na`); every display of an estimate
+# goes through it (estimatesTable(), the LaTeX tooltips, numLatex()).
 numText <- function(v, digits = 3, na = "NA")
   ifelse(is.na(v), na, trimws(formatC(signif(v, digits), digits = digits, format = "g")))
 

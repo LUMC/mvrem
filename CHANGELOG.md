@@ -2,6 +2,15 @@
 
 The main additions of each release, newest first. Details: [NEWS.md](NEWS.md).
 
+## 0.5.0 (2026-12-01)
+
+- Breaking: `predict()` returns a list, the predictions are `p$table`; results carry no attributes
+  (`timeVariable()` is a plain string, `availableThreads()` is named by its limit).
+- Breaking: the options `mvrem.zeroLogPrec` and `mvrem.naming` are removed; use `jsm(control = )`.
+- The estimates tables explain `sd`: the posterior SD, the Bayesian counterpart of a standard error.
+- Documentation from a statistician's review: binary outcomes, the family inputs, how subjects are matched.
+- The cheatsheet shows the installation and a QR code of the README.
+
 ## 0.4.2 (2026-11-30)
 
 - A survival formula on its own is a model (survival without markers, e.g. the reference for a joint model).

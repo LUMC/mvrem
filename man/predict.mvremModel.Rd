@@ -3,6 +3,7 @@
 \name{predict.mvremModel}
 \alias{predict.mvremModel}
 \alias{print.mvremPredictions}
+\alias{as.data.frame.mvremPredictions}
 \alias{plot.mvremPredictions}
 \title{Predictions for new subjects or time points}
 \usage{
@@ -18,6 +19,8 @@
 )
 
 \method{print}{mvremPredictions}(x, ...)
+
+\method{as.data.frame}{mvremPredictions}(x, row.names = NULL, optional = FALSE, ...)
 
 \method{plot}{mvremPredictions}(
   x,
@@ -67,6 +70,8 @@ the generator is restored afterwards.}
 
 \item{x}{The result of \code{predict()}.}
 
+\item{row.names, optional}{Unused (as in \code{\link[=as.data.frame]{as.data.frame()}}).}
+
 \item{time, group}{Names of the time and grouping (subject) variables; default:
 those of \code{\link[=plot.mvremModel]{plot.mvremModel()}}.}
 
@@ -91,13 +96,15 @@ subjects, as in \code{\link[=plot.mvremModel]{plot.mvremModel()}}; the widget of
 whenever there are any, and clicking a level in their legends hides / shows that subset.}
 }
 \value{
-\code{predict()}: a data frame of class \code{mvremPredictions} with \code{response},
-the columns of \code{newdata} and the posterior \code{mean}, \code{sd}, \code{q0.025}, \code{q0.5},
-\code{q0.975}, \code{mode}; rows grouped by response in the order of the model;
-attributes \code{type}, \code{method} (the method used: \code{"refit"} or \code{"sample"}),
-\code{methodChosen} (\code{"auto"} if chosen automatically, else the method given),
-\code{nsamples} (sampling only) and \code{model}: the refitted model (\code{"refit"}) or
-\code{object} itself (\code{"sample"}).
+\code{predict()}: an object of class \code{mvremPredictions}, a list with
+\itemize{
+\item \code{table}: a data frame with \code{response}, the columns of \code{newdata} and the posterior
+\code{mean}, \code{sd}, \code{q0.025}, \code{q0.5}, \code{q0.975}, \code{mode}; rows grouped by response in the order
+of the model (also \code{as.data.frame(p)});
+\item \code{type}, \code{method} (the method used: \code{"refit"} or \code{"sample"}), \code{methodChosen} (\code{"auto"}
+if chosen automatically, else the method given), \code{nsamples} (sampling only, else \code{NULL});
+\item \code{model}: the refitted model (\code{"refit"}) or \code{object} itself (\code{"sample"}).
+}
 }
 \description{
 \code{predict()} gives the posterior of the fitted mean (or linear predictor) of
@@ -170,7 +177,8 @@ new <- data.frame(id = rep(c("new", "S001"), each = 5), t = rep(0:4 / 2, 2))
 # a fit without INLA's configurations: predict() refits (one INLA run)
 m <- jsm(form = list(y ~ t + scaled(x1), x1 ~ t + (1 + t | id)), data = d)
 p <- predict(m, new)        # a new subject and an existing one, both responses
-attr(p, "method")           # "refit"
+p$method                    # "refit"
+head(p$table)               # the predictions as a data frame
 plot(p)
 predict(m, new, response = "x1", type = "linear")
 

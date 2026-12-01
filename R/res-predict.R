@@ -84,13 +84,13 @@
 #' @param seed Seed of the random draws of `method = "sample"` (`NULL`: the
 #'   current state of R's random number generator); with a seed, the state of
 #'   the generator is restored afterwards.
-#' @return `predict()`: a data frame of class `mvremPredictions` with `response`,
-#'   the columns of `newdata` and the posterior `mean`, `sd`, `q0.025`, `q0.5`,
-#'   `q0.975`, `mode`; rows grouped by response in the order of the model;
-#'   attributes `type`, `method` (the method used: `"refit"` or `"sample"`),
-#'   `methodChosen` (`"auto"` if chosen automatically, else the method given),
-#'   `nsamples` (sampling only) and `model`: the refitted model (`"refit"`) or
-#'   `object` itself (`"sample"`).
+#' @return `predict()`: an object of class `mvremPredictions`, a list with
+#'   * `table`: a data frame with `response`, the columns of `newdata` and the posterior
+#'     `mean`, `sd`, `q0.025`, `q0.5`, `q0.975`, `mode`; rows grouped by response in the order
+#'     of the model (also `as.data.frame(p)`);
+#'   * `type`, `method` (the method used: `"refit"` or `"sample"`), `methodChosen` (`"auto"`
+#'     if chosen automatically, else the method given), `nsamples` (sampling only, else `NULL`);
+#'   * `model`: the refitted model (`"refit"`) or `object` itself (`"sample"`).
 #' @examples
 #' \dontrun{
 #' # d: a data frame with id, t, y, x1
@@ -99,7 +99,8 @@
 #' # a fit without INLA's configurations: predict() refits (one INLA run)
 #' m <- jsm(form = list(y ~ t + scaled(x1), x1 ~ t + (1 + t | id)), data = d)
 #' p <- predict(m, new)        # a new subject and an existing one, both responses
-#' attr(p, "method")           # "refit"
+#' p$method                    # "refit"
+#' head(p$table)               # the predictions as a data frame
 #' plot(p)
 #' predict(m, new, response = "x1", type = "linear")
 #'
@@ -164,8 +165,9 @@ predict.mvremModel <- function(object, newdata, response = NULL, type = c("mean"
   # extra newdata columns of a later response after them
   res <- rbindFill(out, last = predictionStats)
   rownames(res) <- NULL
-  structure(res, class = c("mvremPredictions", "data.frame"), model = x, type = type, method = method,
-            methodChosen = chosen, nsamples = if (method == "sample") as.integer(nsamples))
+  structure(list(table = res, type = type, method = method, methodChosen = chosen,
+                 nsamples = if (method == "sample") as.integer(nsamples), model = x),
+            class = "mvremPredictions")
 }
 
 # The summary columns of a prediction (as fittedValues()).
@@ -201,18 +203,20 @@ refitPredictions <- function(x, object, newdata, response, type) {
 #' @rdname predict.mvremModel
 #' @export
 print.mvremPredictions <- function(x, ...) {
-  print.data.frame(x, ...)
-  m <- attr(x, "method")
-  if (!is.null(m)) {
-    how <- if (identical(m, "sample")) paste0("by sampling (", attr(x, "nsamples"), " posterior draws)") else
-      "by refitting with INLA"
-    why <- if (identical(attr(x, "methodChosen"), "auto"))
-      paste0("; chosen automatically", if (identical(m, "sample")) ": the fit has INLA's configurations" else
-        if (!hasConfig(attr(x, "model"))) ": the fit has no INLA configurations") else ""
-    cat("Predictions ", how, why, ".\n", sep = "")
-  }
+  print(x$table, ...)
+  m <- x$method
+  how <- if (m == "sample") paste0("by sampling (", x$nsamples, " posterior draws)") else "by refitting with INLA"
+  why <- if (x$methodChosen == "auto")
+    paste0("; chosen automatically", if (m == "sample") ": the fit has INLA's configurations" else
+      if (!hasConfig(x$model)) ": the fit has no INLA configurations") else ""
+  cat("Predictions ", how, why, ".\n", sep = "")
   invisible(x)
 }
+
+#' @rdname predict.mvremModel
+#' @param row.names,optional Unused (as in [as.data.frame()]).
+#' @export
+as.data.frame.mvremPredictions <- function(x, row.names = NULL, optional = FALSE, ...) x$table
 
 # The checked responses and new data of predict() and the model rebuilt on its
 # data with the new rows appended (response missing; `fit` still the original's,

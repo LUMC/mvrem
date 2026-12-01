@@ -47,6 +47,8 @@
 #'   `"random"`, `"association"`, or `NA` for a row mvrem does not recognise) and the posterior
 #'   `mean`, `sd`, `q0.025`, `q0.5`, `q0.975`, `mode`; rows grouped by response in the order the
 #'   formulae were passed. INLA's parametrisation is used: precisions, not standard deviations.
+#' * In all of them `sd` is the posterior standard deviation of the parameter (the Bayesian
+#'   counterpart of a standard error, not an SD of the data).
 #' * `associations()`: the association coefficients \eqn{\gamma} of the
 #'   `scaled()` terms, one row per outcome and longitudinal response.
 #' @name mvremModel
@@ -149,18 +151,14 @@ associations.mvremModel <- function(x, response = NULL, ...) {
   }
   out <- cbind(outcome = h$response, longitudinal = h$link,
                h[setdiff(names(h), c("response", "parameter", "type", hyperInternalColumns))])
-  # T54: scaled(x, by = g) gives one row per level of g, scaled(x, at = ) shows its values
-  if (any(!is.na(h$by))) out <- cbind(out[1:2], by = h$by, out[-(1:2)])
-  if (any(!is.na(h$at))) out <- cbind(out[1:2], at = h$at, out[-(1:2)])
-  # `scaled(x):z`: the variable the coefficient multiplies
-  if (any(!is.na(h$mod))) out <- cbind(out[1:2], interaction = h$mod, out[-(1:2)])
-  # E38: with latent equations, which kind of link each row is
+  # optional columns after the two names, shown only when used: the kind of link (E38, with
+  # latent equations), the variable of `scaled(x):z`, the values of `at` and the level of `by` (T54)
   latent <- names(latentParts(x$forms))
-  if (length(latent) && nrow(out))
-    out <- cbind(out[1:2], level = ifelse(out$outcome %in% latent, "marker -> latent",
-                                          ifelse(out$longitudinal %in% latent, "latent -> outcome",
-                                                 "marker -> outcome")),
-                 out[-(1:2)])
+  opt <- data.frame(level = ifelse(out$outcome %in% latent, "marker -> latent",
+                                   ifelse(out$longitudinal %in% latent, "latent -> outcome", "marker -> outcome")),
+                    interaction = h$mod, at = h$at, by = h$by, stringsAsFactors = FALSE)
+  use <- c(length(latent) > 0L && nrow(out) > 0L, any(!is.na(h$mod)), any(!is.na(h$at)), any(!is.na(h$by)))
+  out <- cbind(out[1:2], opt[use], out[-(1:2)])
   rownames(out) <- NULL
   out
 }
@@ -219,7 +217,7 @@ update.mvremModel <- function(object, ..., evaluate = TRUE) {
     return(eval(call, parent.frame()))
   # only INLA's run changes: fit the stored model again
   vals <- lapply(extras, eval, parent.frame())
-  fit <- if (is.null(vals$fit)) TRUE else vals$fit
+  fit <- vals$fit %||% TRUE
   checkFlag(fit, "fit")
   opts <- object$options          # each argument given replaces the stored one whole, as in the call
   for (a in setdiff(names(vals), "fit")) opts[a] <- list(vals[[a]])
@@ -278,7 +276,7 @@ print.mvremModel <- function(x, ...) {
         "fix one with scaled(", free[1L], ", coef = 1))\n", sep = "")
   tv <- timeVariable(x)
   if (!is.na(tv))
-    cat("Time variable: ", tv, if (identical(attr(tv, "source"), "detected"))
+    cat("Time variable: ", tv, if (identical(x$time$source, "detected"))
       " (detected; set with jsm(time = ))", "\n", sep = "")
   eq <- orderByResponse(x, x$dataSummary$equations)   # (older objects: summary long first)
   cat("Observations:  ", paste0(eq$response, ": ", eq$complete, collapse = ", "), "\n", sep = "")
@@ -319,6 +317,8 @@ print.summary.mvremModel <- function(x, digits = 3, ...) {
     print(df, row.names = FALSE, right = TRUE)
   }
   cat("Call:\n", paste(deparse(x$call, width.cutoff = 100), collapse = "\n"), "\n\n", sep = "")
+  cat("Posterior summaries: mean, sd = posterior SD (the Bayesian counterpart of a standard error),\n",
+      "quantiles q0.025, q0.5, q0.975.\n\n", sep = "")
   cat("Fixed effects (posterior):\n")
   show(x$fixed[setdiff(names(x$fixed), "mode")])
   if (nrow(x$associations)) {

@@ -76,10 +76,7 @@ fittedValues.mvremModel <- function(x, response = NULL, type = c("mean", "linear
            call. = FALSE)
     part <- cbind(data.frame(response = r, stringsAsFactors = FALSE), df)
     if (type == "mean") {
-      y <- st[[x$inla$responses[[r]]]][rows]
-      aux <- x$inla$inputs[[r]]
-      if ("Ntrials" %in% names(aux)) y <- y / st[[aux[["Ntrials"]]]][rows]
-      if ("E" %in% names(aux)) y <- y / st[[aux[["E"]]]][rows]
+      y <- observedMean(x$inla, r, st)[rows]
       if (isTRUE(x$inla$survival[r])) y <- NA_real_   # a survival time is not on the scale of lambda
       part$observed <- y
     }
@@ -90,6 +87,16 @@ fittedValues.mvremModel <- function(x, response = NULL, type = c("mean", "linear
   out <- rbindFill(out)
   rownames(out) <- NULL
   out
+}
+
+# The observed values of response r on the scale of its fitted mean (proportions / rates): the
+# response column of the stack rows `st` divided by the trials() / exposure() inputs.
+observedMean <- function(inl, r, st) {
+  y <- st[[inl$responses[[r]]]]
+  aux <- inl$inputs[[r]]
+  if ("Ntrials" %in% names(aux)) y <- y / st[[aux[["Ntrials"]]]]
+  if ("E" %in% names(aux)) y <- y / st[[aux[["E"]]]]
+  y
 }
 
 # The responses with residuals: `response` (checked; NULL = all) without the

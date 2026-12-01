@@ -37,7 +37,6 @@ of \code{colorBy}, \code{"all"} without it), \code{curve} (\code{"km"} or \code{
 \code{surv}, \code{lower}, \code{upper} (the model's 95\% band; for \code{"km"} the
 Greenwood interval on the log(-log) scale), \code{n.risk}, \code{n.event},
 \code{n.censor} (Kaplan-Meier rows: one per distinct observed time, plus time 0).
-Attributes \code{band} (TRUE if the model curve has a band), \code{nsamples} and \code{colorBy}.
 }
 \description{
 The Kaplan-Meier estimate of the observed survival times and the survival

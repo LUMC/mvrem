@@ -138,16 +138,8 @@ test_that("buildInlaFormula(): latentSpec(logPrec, centerTargets) and jsm(contro
                  x2 ~ t + (1 | id)), data = ltData(), fit = FALSE, control = list(zeroLogPrec = -8))
   expect_equal(eval(as.list(m2$inla$zero$x2_y$term)$hyper)$prec$initial, -8)
   expect_null(as.list(m2$inla$zero$x2_y$term)$constr)
-  # update() keeps it when it rebuilds, also when it came from options(mvrem.zeroLogPrec)
+  # update() keeps it when it rebuilds
   expect_equal(update(m2, time = "t")$inla$zeroLogPrec, -8)
-  m3 <- withr::with_options(list(mvrem.zeroLogPrec = -9),
-                            jsm(ltForms(), data = ltData(), fit = FALSE))
-  expect_equal(m3$call$control, list(zeroLogPrec = -9))
-  expect_equal(update(m3, time = "t")$inla$zeroLogPrec, -9)
-  m4 <- withr::with_options(list(mvrem.zeroLogPrec = -9),
-                            jsm(ltForms(), data = ltData(), fit = FALSE, control = list(naming = namingScheme())))
-  expect_equal(eval(m4$call$control)$zeroLogPrec, -9)
-  expect_named(eval(m4$call$control), c("naming", "zeroLogPrec"))
   expect_error(jsm(ltForms(), data = ltData(), fit = FALSE, control = list(zeroLogPrec = NA)),
                "`zeroLogPrec` must be one finite")
 })
@@ -236,7 +228,7 @@ test_that("predict(): a latent model refits ('sample' is not supported yet)", {
   nd <- data.frame(id = "NEW", t = c(0, 0.5), x1 = NA_real_, x2 = NA_real_)
   expect_error(predict(m, nd, response = "y", method = "sample"), "latent equations")
   p <- suppressMessages(predict(m, nd, response = "y", threads = 1))
-  expect_equal(attr(p, "method"), "refit")
-  expect_equal(nrow(p), 2L)
-  expect_true(all(is.finite(p$mean)))
+  expect_equal(p$method, "refit")
+  expect_equal(nrow(p$table), 2L)
+  expect_true(all(is.finite(p$table$mean)))
 })

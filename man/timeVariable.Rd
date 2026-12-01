@@ -13,7 +13,7 @@ timeVariable(x, ...)
 }
 \value{
 The name of the time variable, \code{NA} if the model has no numeric
-covariate. Attribute \code{source}: \code{"given"}, \code{"detected"} or \code{"none"}.
+covariate.
 }
 \description{
 The variable on the horizontal axis of \link[=plot.mvremModel]{plot()},

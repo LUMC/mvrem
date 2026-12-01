@@ -15,8 +15,8 @@ test_that("jsm(time = ): stored, printed and used by the plots", {
   d <- timeData()
   m <- timeModel(d, time = "t")
   tv <- timeVariable(m)
-  expect_equal(as.character(tv), "t")
-  expect_equal(attr(tv, "source"), "given")
+  expect_identical(tv, "t")                                # a plain string
+  expect_equal(m$time$source, "given")
   expect_output(print(m), "Time variable: t\n")
   expect_identical(linesData(m, n = 5)$time, "t")
   # the plot's own `time` still overrides the model's
@@ -30,7 +30,7 @@ test_that("jsm() without time: the numeric covariate of most formulae, with a me
     m <- timeModel(d),
     "Time variable: 'age'.*other candidates: t.*jsm\\(time = \\)")
   expect_equal(as.character(timeVariable(m)), "age")
-  expect_equal(attr(timeVariable(m), "source"), "detected")
+  expect_equal(m$time$source, "detected")
   expect_output(print(m), "Time variable: age \\(detected; set with jsm\\(time = \\)\\)")
   # update() declares it
   m2 <- update(m, time = "t")
@@ -43,7 +43,7 @@ test_that("jsm() without time: the numeric covariate of most formulae, with a me
   m4 <- jsm(list(y ~ 1 + scaled(x1), x1 ~ 1 + (1 | id)), data = d,
             family = list(y = betaFamily()), fit = FALSE)
   expect_true(is.na(timeVariable(m4)))
-  expect_equal(attr(timeVariable(m4), "source"), "none")
+  expect_equal(m4$time$source, "none")
   expect_false(any(grepl("Time variable", capture.output(print(m4)))))
   expect_error(linesData(m4, n = 5), "No numeric covariate")
 })

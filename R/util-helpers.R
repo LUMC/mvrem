@@ -1,5 +1,8 @@
 # Small helpers used by every layer: argument checks, row binding, the naming-template fill, lme4 control.
 
+# x, or y when x is NULL (in base R from 4.4; the package supports R >= 4.1).
+`%||%` <- function(x, y) if (is.null(x)) y else x
+
 # Argument checks: one non-missing string / number.
 isString <- function(x) is.character(x) && length(x) == 1L && !is.na(x)
 
@@ -67,30 +70,23 @@ lme4Control <- function(fun = c("glmer", "lmer"), singular = TRUE) {
   do.call(if (fun == "lmer") lme4::lmerControl else lme4::glmerControl, args)
 }
 
-# Fill {placeholders}; vector arguments give vector results.
+# Fill {placeholders} of one template; vector arguments give vector results. A placeholder
+# without an argument is kept as written; a value containing "{...}" is not filled again.
 fillValue <- function(template, ...) {
   args <- lapply(list(...), as.character)
   n <- max(lengths(args), 1L)
-  if (length(template) != 1L)
-    return(vapply(seq_len(n), function(i)
-      do.call(fillValue, c(list(template[[(i - 1L) %% length(template) + 1L]]),
-                           lapply(args, function(v) rep_len(v, n)[i]))), ""))
-  # one template (the usual case, e.g. a label per stack row): split it once at the placeholders
-  # it uses and paste the value columns in (a value containing "{...}" is not filled again)
-  hits <- gregexpr("[{][^{}]*[}]", template)[[1L]]
-  parts <- list(); used <- character(); pos <- 1L
-  if (hits[1L] > 0L) for (j in seq_along(hits)) {
-    from <- hits[j]; to <- from + attr(hits, "match.length")[j] - 1L
-    key <- substr(template, from + 1L, to - 1L)
-    if (!key %in% names(args)) next                     # not filled: kept as written
-    parts <- c(parts, substr(template, pos, from - 1L), list(rep_len(args[[key]], n)))
-    used <- c(used, key); pos <- to + 1L
-  }
-  parts <- c(parts, substr(template, pos, nchar(template)))
-  res <- rep_len(do.call(paste0, parts), n)
-  for (key in unique(used)) res[is.na(rep_len(args[[key]], n))] <- NA_character_   # as gsub() with NA
+  pieces <- regmatches(template, gregexpr("[{][^{}]*[}]", template), invert = NA)[[1L]]
+  keys <- sub("^[{](.*)[}]$", "\\1", pieces)
+  filled <- seq_along(pieces) %% 2L == 0L & keys %in% names(args)   # even pieces are the {...}
+  cols <- lapply(seq_along(pieces), function(i)
+    if (filled[i]) rep_len(args[[keys[i]]], n) else pieces[i])
+  res <- rep_len(do.call(paste0, cols), n)
+  for (k in unique(keys[filled])) res[is.na(rep_len(args[[k]], n))] <- NA_character_  # as gsub() with NA
   res
 }
+
+# TRUE if `e` is a call to one of the functions `fns` (by name; a variable of that name is not a call).
+isCallTo <- function(e, fns) is.call(e) && is.name(e[[1L]]) && as.character(e[[1L]]) %in% fns
 
 fillName <- function(template, ...) syntactic(fillValue(template, ...))
 

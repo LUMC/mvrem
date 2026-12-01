@@ -12,7 +12,8 @@ availableThreads(env = Sys.getenv(), cgroup = "/sys/fs/cgroup")
 \item{cgroup}{Directory of the cgroup files (default: \verb{/sys/fs/cgroup}).}
 }
 \value{
-A whole number >= 1, with attribute \code{source} naming the limit that decided.
+A whole number >= 1, named by the limit that decided (e.g. \code{"performance cores"},
+\code{"SLURM_CPUS_PER_TASK"}, \code{"cgroup"}, \code{"options(mvrem.cores)"}).
 }
 \description{
 The smallest of the machine's physical cores (on Apple Silicon only the performance cores:

@@ -44,7 +44,7 @@ resolveTimeVariable <- function(forms, dat, time = NULL) {
 #' @param x An `mvremModel` (e.g. from [jsm()]).
 #' @param ... Unused.
 #' @return The name of the time variable, `NA` if the model has no numeric
-#'   covariate. Attribute `source`: `"given"`, `"detected"` or `"none"`.
+#'   covariate.
 #' @examples
 #' \dontrun{
 #' m <- jsm(list(y ~ t + scaled(x), x ~ t + age + (1 | id)), data = d, time = "t", fit = FALSE)
@@ -58,7 +58,7 @@ timeVariable.mvremModel <- function(x, ...) {
   tv <- x$time
   if (is.null(tv))          # objects built before E19
     tv <- suppressMessages(resolveTimeVariable(x$forms, x$data))
-  structure(tv$variable, source = tv$source)
+  tv$variable
 }
 
 # `time` must name one variable of the model's data that is numeric wherever it occurs.

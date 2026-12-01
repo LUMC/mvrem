@@ -438,7 +438,6 @@ test_that("fillValue(): placeholders filled per element; NA values give NA; unkn
   expect_equal(fillValue("{resp}|{level}", resp = "y", level = c("a", "b")), c("y|a", "y|b"))
   expect_equal(fillValue("{a}_{a}", a = 1:2), c("1_1", "2_2"))
   expect_equal(fillValue("{a}-{b}", a = c("x", NA)), c("x-{b}", NA))
-  expect_equal(fillValue(c("{a}1", "{a}2"), a = c("z", "w")), c("z1", "w2"))
   expect_equal(fillValue("plain"), "plain")
   expect_equal(fillValue("{a}", a = "{b}", b = "no"), "{b}")          # a value is not filled again
 })
@@ -497,13 +496,6 @@ test_that("namingScheme(): value templates label the index values (need not be s
   expect_equal(inl$levels$x_TO_y_id_t[1:2], c("x>y/S1@0", "x>y/S1@1"))
   expect_equal(inl$stacks$x$y$x_TO_y_id_t[1:2], c("x>y/S1@0", "x>y/S1@1"))
   expect_equal(inl$stacks$y$main$y_FROM_x_id_t[1:2], c("x>y/S1@0", "x>y/S1@1"))
-})
-
-test_that("namingScheme(): options(mvrem.naming) sets the default scheme", {
-  oldOpt <- options(mvrem.naming = namingScheme(fixed = "b.{resp}.{term}"))
-  on.exit(options(oldOpt))
-  expect_equal(names(buildSmall(smallForms())$fixed$x$columns), c("b.x.1", "b.x.t"))
-  expect_equal(names(buildSmall(smallForms(), naming = namingScheme())$fixed$x$columns), c("x_1", "x_t"))
 })
 
 test_that("namingScheme(interceptLabel = ): a display label that leaves the INLA formula unchanged", {

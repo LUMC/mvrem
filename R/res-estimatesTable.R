@@ -21,10 +21,11 @@
 #'   (`"fixed"`, `"association"`, `"sd"`, `"correlation"`, `"residual"`,
 #'   `"family"`, or `"other"` for hyperparameters mvrem does not recognise),
 #'   `parameter` (e.g. `(Intercept)`, `t`, `gamma (x1 -> y)`, `SD t | id`, `corr (Intercept), t | id`,
-#'   `residual SD`, `phi`), and the posterior `mean`, `sd`, `q0.025`, `q0.5`,
+#'   `residual SD`, `phi`), and the posterior `mean`, `sd` (the posterior standard deviation:
+#'   the Bayesian counterpart of a standard error, not an SD of the data), `q0.025`, `q0.5`,
 #'   `q0.975`; rows grouped by response (in the order the formulae were passed to [jsm()]). `format()` returns a
-#'   character string (lines separated by newlines) with `mean (sd)` and the
-#'   95% interval per row.
+#'   character string (lines separated by newlines) with the posterior mean, its posterior SD and the
+#'   95% credible interval per row (the text style: `mean (sd)` and a line explaining `sd`).
 #' @examples
 #' \dontrun{
 #' estimatesTable(m)
@@ -71,8 +72,8 @@ estimateRows <- function(x, response = NULL, marginals = FALSE) {
   out$fixed <- rows(fe$response, "fixed", effLabel(fe$term), fe, f$marginals.fixed[feInla])
   a <- associations(x)
   na <- rep(NA_character_, nrow(a))
-  aVar <- variantSuffix(if (is.null(a$at)) na else a$at, if (is.null(a$by)) na else a$by)
-  aMod <- modSuffix(if (is.null(a$interaction)) na else a$interaction)
+  aVar <- variantSuffix(a$at %||% na, a$by %||% na)
+  aMod <- modSuffix(a$interaction %||% na)
   out$assoc <- rows(a$outcome, "association", paste0("gamma (", linkLabel(a$longitudinal, a$outcome), aVar, ")", aMod), a,
                     hyperMarg(associationRows(x)$.inla))
   vcs <- varianceComponentsOrNull(x, "the estimates table")
@@ -100,6 +101,9 @@ estimateRows <- function(x, response = NULL, marginals = FALSE) {
   tab
 }
 
+# The line under the printed estimates table that explains its columns.
+sdNote <- " sd: posterior SD (the Bayesian counterpart of a standard error); 95% credible interval"
+
 #' @rdname estimatesTable
 #' @export
 format.mvremEstimates <- function(x, style = c("text", "markdown", "latex", "array"), digits = 3, ...) {
@@ -114,11 +118,13 @@ format.mvremEstimates <- function(x, style = c("text", "markdown", "latex", "arr
     if (!nrow(x)) return(" response type parameter mean (sd) 95% interval\n (no estimates)")
     df <- data.frame(response = resp, type = x$type, parameter = x$parameter,
                      `mean (sd)` = est, `95% interval` = ci, check.names = FALSE)
-    return(paste(utils::capture.output(print(df, row.names = FALSE, right = FALSE)), collapse = "\n"))
+    # the short header keeps the table within 80 columns; the line below explains it
+    return(paste(c(utils::capture.output(print(df, row.names = FALSE, right = FALSE)), sdNote),
+                 collapse = "\n"))
   }
   if (style == "markdown") {
     md <- function(v) gsub("|", "\\|", v, fixed = TRUE)
-    lines <- c("| response | parameter | mean (sd) | 95% interval |", "|---|---|---|---|",
+    lines <- c("| response | parameter | mean (posterior SD) | 95% interval |", "|---|---|---|---|",
                rowPaste("| ", md(resp), " | ", md(x$parameter), " | ", est, " | ", ci, " |"))
     return(paste(lines, collapse = "\n"))
   }
@@ -126,7 +132,7 @@ format.mvremEstimates <- function(x, style = c("text", "markdown", "latex", "arr
   if (style == "array") {       # the tabular as display math: KaTeX / MathJax render it
     txt <- function(v) ifelse(nzchar(v), paste0("\\text{", tex(v), "}"), "")
     lines <- c("\\begin{array}{llrr}", "\\hline",
-               "\\text{response} & \\text{parameter} & \\text{mean (sd)} & \\text{95\\% interval} \\\\",
+               "\\text{response} & \\text{parameter} & \\text{mean (posterior SD)} & \\text{95\\% interval} \\\\",
                "\\hline",
                rowPaste(txt(resp), " & ", txt(x$parameter), " & ", gsub(" ", "\\\\ ", est), " & ",
                         gsub(" ", "\\\\ ", ci), " \\\\"),
@@ -134,7 +140,7 @@ format.mvremEstimates <- function(x, style = c("text", "markdown", "latex", "arr
     return(paste(lines, collapse = "\n"))
   }
   lines <- c("\\begin{tabular}{llrr}", "\\hline",
-             "response & parameter & mean (sd) & 95\\% interval \\\\", "\\hline",
+             "response & parameter & mean (posterior SD) & 95\\% interval \\\\", "\\hline",
              rowPaste(tex(resp), " & ", tex(x$parameter), " & ", est, " & ", ci, " \\\\"),
              "\\hline", "\\end{tabular}")
   paste(lines, collapse = "\n")

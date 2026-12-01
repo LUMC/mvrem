@@ -37,10 +37,10 @@ packageGraph <- function(dir = sourceDir()) {
 
 # A new entry is a decision: the plots would need it from the core if they became a package of
 # their own (see CLAUDE.md, "Layers").
-plotApi <- c("associations", "bindRows", "bothParts", "checkColumnName", "checkCount", "checkTimeColumn",
+plotApi <- c("%||%", "associations", "bindRows", "bothParts", "checkColumnName", "checkCount", "checkTimeColumn",
              "effectLabel", "estimateRows", "estimateTypes", "groupCandidates", "groupLevelsOf", "isString",
-             "kaplanMeier", "kmSteps", "latentParts", "linkLabel", "maxColorLevels", "modelEffectLabel",
-             "namingScheme", "needFit", "observationRows", "plotData", "randomEffects", "reGroups",
+             "kmRows", "kmSteps", "latentParts", "linkLabel", "maxColorLevels", "modelEffectLabel",
+             "namingScheme", "needFit", "observationRows", "observedMean", "plotData", "randomEffects", "reGroups",
              "residualResponses", "scaledTargets", "selectResponses", "stackRows", "subjectOfRows",
              "survivalCurves", "survivalData", "survivalNote", "timeCandidates", "timeVariable",
              "varianceComponents", "varianceComponentsOrNull")

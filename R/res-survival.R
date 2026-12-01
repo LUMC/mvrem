@@ -39,7 +39,6 @@
 #'   `surv`, `lower`, `upper` (the model's 95% band; for `"km"` the
 #'   Greenwood interval on the log(-log) scale), `n.risk`, `n.event`,
 #'   `n.censor` (Kaplan-Meier rows: one per distinct observed time, plus time 0).
-#'   Attributes `band` (TRUE if the model curve has a band), `nsamples` and `colorBy`.
 #' @seealso [plot.mvremModel()], [weibullSurvFamily()], [fittedValues()]
 #' @export
 survivalCurves <- function(x, response = NULL, colorBy = NULL, nTimes = 101L, nsamples = 200L,
@@ -67,10 +66,8 @@ survivalCurves <- function(x, response = NULL, colorBy = NULL, nTimes = 101L, ns
     sdat <- survivalData(x, r, colorBy)
     grid <- seq(0, max(sdat$time), length.out = nTimes)
     do.call(rbind, lapply(levels(sdat$level), function(l) {
-      k <- sdat$level == l
-      km <- kaplanMeier(sdat$time[k], sdat$event[k])
-      mc <- modelSurvival(x, r, k, grid, dr, nsamples)
-      rbind(data.frame(response = r, level = l, curve = "km", km, stringsAsFactors = FALSE),
+      mc <- modelSurvival(x, r, sdat$level == l, grid, dr, nsamples)
+      rbind(kmRows(r, l, sdat),
             data.frame(response = r, level = l, curve = "model", time = grid, surv = mc$surv,
                        lower = mc$lower, upper = mc$upper, n.risk = NA_real_, n.event = NA_real_,
                        n.censor = NA_real_, stringsAsFactors = FALSE))
@@ -78,20 +75,28 @@ survivalCurves <- function(x, response = NULL, colorBy = NULL, nTimes = 101L, ns
   })
   res <- do.call(rbind, out)
   rownames(res) <- NULL
-  structure(res, class = c("mvremSurvival", "data.frame"), band = band,
-            nsamples = if (band) nsamples, colorBy = colorBy)
+  class(res) <- c("mvremSurvival", "data.frame")
+  res
+}
+
+# The Kaplan-Meier rows of level l of the survival data sdat of response r (survivalCurves()).
+kmRows <- function(r, l, sdat) {
+  k <- sdat$level == l
+  data.frame(response = r, level = l, curve = "km", kaplanMeier(sdat$time[k], sdat$event[k]),
+             stringsAsFactors = FALSE)
 }
 
 #' @export
 print.mvremSurvival <- function(x, ...) {
-  print(as.data.frame(unclass(x)[names(x)], stringsAsFactors = FALSE), ...)
-  cat(survivalNote(attr(x, "band"), attr(x, "nsamples")), "\n", sep = "")
+  print.data.frame(x, ...)
+  cat(survivalNote(x), "\n", sep = "")
   invisible(x)
 }
 
-# One line on how the model curve was computed (print, panel note).
-survivalNote <- function(band, nsamples) {
-  if (isTRUE(band)) sprintf("model: mean over subjects, 95%% band from %d posterior draws", nsamples)
+# One line on how the model curves `cur` were computed (print, panel note): with a band when
+# the model rows have finite bounds.
+survivalNote <- function(cur) {
+  if (any(is.finite(cur$lower[cur$curve == "model"]))) "model: mean over subjects, 95% band from posterior draws"
   else "model: mean over subjects at posterior means (band: fit with keep = \"samples\")"
 }
 
@@ -116,7 +121,7 @@ survivalData <- function(x, r, colorBy = NULL, group = NA_character_) {
   }
   data.frame(time = st[[inl$responses[[r]]]], event = st[[inl$inputs[[r]][["event"]]]],
              id = subjectOfRows(df, group, fill = NA_character_),
-             level = if (is.null(lev)) factor(rep("all", nrow(st))) else lev,
+             level = lev %||% factor(rep("all", nrow(st))),
              stringsAsFactors = FALSE)
 }
 
@@ -126,9 +131,10 @@ kaplanMeier <- function(time, event) {
   ok <- is.finite(time) & !is.na(event)
   time <- time[ok]; event <- event[ok]
   tt <- sort(unique(time))
-  nr <- vapply(tt, function(u) sum(time >= u), 0)
-  ne <- vapply(tt, function(u) sum(time == u & event == 1), 0)
-  nc <- vapply(tt, function(u) sum(time == u & event == 0), 0)
+  count <- function(t) as.numeric(tabulate(match(t, tt), length(tt)))   # rows per distinct time
+  ne <- count(time[event == 1])
+  nc <- count(time[event == 0])
+  nr <- rev(cumsum(rev(count(time))))                                    # at risk: time >= tt
   s <- cumprod(1 - ne / nr)
   v <- cumsum(ifelse(nr > ne, ne / (nr * (nr - ne)), 0))       # Greenwood: var(log S)
   se <- sqrt(v) / abs(log(s))

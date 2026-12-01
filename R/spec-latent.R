@@ -58,26 +58,22 @@ defaultZeroLogPrec <- -6
 
 # The zero-field log precision a model was built with (models built before E38: the default).
 modelZeroLogPrec <- function(x)
-  if (is.null(x$inla$zeroLogPrec)) defaultZeroLogPrec else x$inla$zeroLogPrec
+  x$inla$zeroLogPrec %||% defaultZeroLogPrec
 
 # The zero-field log precision of a latent equation's fields: its own `logPrec`, else the
 # model's value.
 latentLogPrec <- function(p, zeroLogPrec)
-  if (is.null(p$spec$logPrec)) zeroLogPrec else p$spec$logPrec
-
-# The variables a latent equation is evaluated at: its groups and covariates and those of its
-# longitudinal targets (the order of linkedVariables()).
-latentVariables <- function(p, long) linkedVariables(p, long)
+  p$spec$logPrec %||% zeroLogPrec
 
 # Evaluation points of each latent equation: one row per unique combination of its variables
-# (latentVariables()) in the data of the outcomes linked to it, in the order of first appearance
+# (linkedVariables()) in the data of the outcomes linked to it, in the order of first appearance
 # (outcomes in model order). Numeric columns stay numeric (covariates); others become
 # character. A list named by latent response (empty if none).
 latentPoints <- function(forms, data) {
   latent <- latentParts(forms)
   res <- list()
   for (L in names(latent)) {
-    vars <- latentVariables(latent[[L]], forms$long)
+    vars <- linkedVariables(latent[[L]], forms$long)
     users <- names(forms$out)[vapply(forms$out, function(o) L %in% scaledTargets(o), NA)]
     cols <- lapply(vars, function(v) {
       vals <- lapply(users, function(o) data$out[[o]][[v]])
