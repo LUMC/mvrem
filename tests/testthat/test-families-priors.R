@@ -21,6 +21,7 @@ test_that("family constructors: likelihood, kind, default link, aux and support"
     list(betaBinomialFamily(), "betabinomial", "betabinomial", "logit", "trials", "binomial"),
     list(weibullSurvFamily(), "weibullsurv", "weibull", "log", "event", "survival"),
     list(exponentialSurvFamily(), "exponentialsurv", "exponential", "log", "event", "survival"),
+    list(lognormalSurvFamily(), "lognormalsurv", "lognormalsurv", "identity", "event", "positiveSurvival"),
     list(zeroInflatedPoissonFamily(), "zeroinflatedpoisson1", "zip", "log", "exposure", "count"),
     list(zeroInflatedNegBinomialFamily(), "zeroinflatednbinomial1", "zinb", "log", "exposure", "count"))
   for (s in spec) {
@@ -36,6 +37,24 @@ test_that("family constructors: likelihood, kind, default link, aux and support"
     expect_equal(f$control, list())
     expect_equal(controlFamily(f), list())           # INLA defaults: nothing set
   }
+})
+
+test_that("loglogisticSurvFamily(): INLA variant 1 with the link neglog (log time ratios); variant not settable", {
+  f <- loglogisticSurvFamily()
+  expect_equal(f$family, "loglogisticsurv")
+  expect_equal(f$kind, "loglogistic")
+  expect_equal(f$link, "neglog")
+  expect_equal(f$linkDefault, "log")
+  expect_equal(f$aux, "event")
+  expect_equal(f$support, "positiveSurvival")
+  expect_equal(f$control, list(variant = 1L))
+  cf <- controlFamily(f)
+  expect_equal(cf$variant, 1L)
+  expect_equal(cf$control.link, list(model = "neglog"))
+  expect_equal(loglogisticSurvFamily(control = list(foo = 1))$control, list(variant = 1L, foo = 1))
+  expect_error(loglogisticSurvFamily(control = list(variant = 0)), "sets INLA's `variant` itself")
+  expect_error(loglogisticSurvFamily(alpha = gammaPrec()), "`alpha` of family 'loglogisticsurv'")
+  expect_equal(lognormalSurvFamily(prec = gammaPrec(1, 0.1))$hyper$prec, gammaPrec(1, 0.1))
 })
 
 test_that("family constructors: hyperparameter specs (names, accepted priors, LaTeX symbols)", {
@@ -282,7 +301,8 @@ test_that("inlaFamily(): unknown and survival likelihoods are rejected", {
   skip_if_not_installed("INLA")
   expect_error(inlaFamily("weibullsurv"), "Survival likelihood 'weibullsurv' \\(inlaFamily\\(\\)\\) is not supported")
   expect_error(inlaFamily("exponentialsurv"), "is not supported")
-  expect_error(inlaFamily("coxph"), "use weibullSurvFamily\\(\\) or exponentialSurvFamily\\(\\)")
+  expect_error(inlaFamily("coxph"), "use weibullSurvFamily\\(\\), exponentialSurvFamily\\(\\), lognormalSurvFamily\\(\\) or loglogisticSurvFamily\\(\\)")
+  expect_error(inlaFamily("lognormalsurv"), "is not supported")
   expect_error(inlaFamily("nonsense"), "Unknown INLA likelihood family in inlaFamily\\(\\): nonsense")
 })
 
@@ -310,7 +330,8 @@ test_that("familyFromName(): mapped names give the constructors with their defau
                  zeroinflatedpoisson1 = zeroInflatedPoissonFamily(1),
                  zeroinflatednbinomial0 = zeroInflatedNegBinomialFamily(0),
                  zeroinflatednbinomial1 = zeroInflatedNegBinomialFamily(1),
-                 weibullsurv = weibullSurvFamily(), exponentialsurv = exponentialSurvFamily())
+                 weibullsurv = weibullSurvFamily(), exponentialsurv = exponentialSurvFamily(),
+                 lognormalsurv = lognormalSurvFamily(), loglogisticsurv = loglogisticSurvFamily())
   for (nm in names(mapped)) {
     f <- familyFromName(nm, "`family`")
     expect_equal(f, mapped[[nm]])

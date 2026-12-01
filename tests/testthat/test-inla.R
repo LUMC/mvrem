@@ -29,7 +29,8 @@ test_that("INLA: every family constructor names a likelihood, link and hyperpara
                lognormalFamily(prec = gammaPrec()), gammaFamily(prec = gammaPrec()), betaFamily(phi = gammaPrec()),
                poissonFamily(), negBinomialFamily(size = gammaPrec()), binomialFamily(),
                betaBinomialFamily(rho = list(initial = 0)), weibullSurvFamily(alpha = list(initial = 0)),
-               exponentialSurvFamily(), zeroInflatedPoissonFamily(type = 0, prob = list(initial = 0)),
+               exponentialSurvFamily(), lognormalSurvFamily(prec = gammaPrec()), loglogisticSurvFamily(alpha = list(initial = 0)),
+               zeroInflatedPoissonFamily(type = 0, prob = list(initial = 0)),
                zeroInflatedPoissonFamily(type = 1), zeroInflatedNegBinomialFamily(type = 1, size = gammaPrec(),
                                                                                   prob = list(initial = 0)))
   for (f in fams) {
@@ -46,7 +47,7 @@ test_that("INLA: every family constructor names a likelihood, link and hyperpara
 
 test_that("INLA: survival likelihoods list the cure-model coefficients that hyperTable() skips", {
   skip_if_not_installed("INLA")
-  for (s in c("weibullsurv", "exponentialsurv")) {
+  for (s in c("weibullsurv", "exponentialsurv", "lognormalsurv", "loglogisticsurv")) {
     shorts <- vapply(INLA::inla.models()$likelihood[[s]]$hyper, `[[`, "", "short.name")
     expect_true(any(grepl("^beta[0-9]+$", shorts)), info = s)
   }

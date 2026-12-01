@@ -3,7 +3,7 @@
 
 # Escapes every LaTeX special character of a raw string (never already-escaped text).
 # `mode` is the mode of the enclosing command: "text" for \text{} (factor levels, inline
-# items), "math" for \mathrm{} / \mathit{} / \operatorname{} (names), because KaTeX accepts
+# items), "math" for \mathrm{} / \mathit{} (names; not \operatorname{}, which GitHub's math rejects), because KaTeX accepts
 # \textasciicircum / \textasciitilde / \textbackslash only in text mode and \backslash only in math mode.
 escapeLatex <- function(x, mode = c("math", "text")) {
   mode <- match.arg(mode)
@@ -68,7 +68,7 @@ exprLatex <- function(e, obs = "i") {
     "sqrt" = paste0("\\sqrt{", arg(1L), "}"),
     "abs" = paste0("\\left|", arg(1L), "\\right|"),
     "log" = , "exp" = , "sin" = , "cos" = , "tan" = paste0("\\", fn, paren(arg(1L))),
-    paste0("\\operatorname{", escapeLatex(fn), "}",
+    paste0("\\mathrm{", escapeLatex(fn), "}",
            paren(paste(vapply(seq_along(a), arg, ""), collapse = ", ")))
   )
 }

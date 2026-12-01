@@ -450,6 +450,8 @@ distributionNotes <- function() {
     inla = n("INLA likelihood", "see inla.doc() for its parametrisation"),
     weibull = n("Weibull distribution", "shape alpha and scale lambda (INLA weibullsurv variant 0): hazard alpha lambda t^(alpha - 1); right-censored survival times"),
     exp = n("exponential distribution", "rate lambda: constant hazard lambda (INLA exponentialsurv); right-censored survival times"),
+    lognormal = n("log-normal distribution", "log T is normal with mean mu and precision tau (INLA lognormalsurv): an accelerated failure time model, coefficients are log time ratios; right-censored survival times"),
+    loglogistic = n("log-logistic distribution", "shape alpha and scale lambda = exp(-eta) (INLA loglogisticsurv variant 1, link neglog): median time 1/lambda, coefficients are log time ratios; right-censored survival times"),
     event = n("event indicator", "1: the event was observed at the time; 0: right-censored at the time"),
     priorGamma = n("gamma prior", "on the precision: shape a and rate b (mean a/b; INLA loggamma)"),
     priorPc = n("penalised-complexity prior", "the SD is exponential with the rate shown: P(SD > u) is alpha"),
@@ -604,7 +606,7 @@ responseEntries <- function(x, ctx, r) {
                band = "range",
                note = paste0(length(y), " observations", if (anyNA(y)) paste0(" (", sum(is.na(y)), " missing)"))),
     keyedEntry(annotKey("mean", r),
-               paste0(if (isTRUE(x$inla$survival[r])) "fitted hazard scale lambda of " else "fitted mean of ",
+               paste0(if (isTRUE(x$inla$survival[r])) paste0("fitted ", survivalFittedScale(p$family), " of ") else "fitted mean of ",
                       r, " (one per observation: fittedValues())"),
                mean(fv$mean), lo = min(fv$mean), hi = max(fv$mean), item = "posterior means", band = "range"))
 }

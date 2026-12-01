@@ -6,7 +6,7 @@
       \begin{aligned}
       x_{1,i} &= \beta^{(x_{1})}_{0} + \beta^{(x_{1})}_{1}\, t_{i} + b^{(x_{1})}_{0,\mathrm{id}[i]} + b^{(x_{1})}_{1,\mathrm{id}[i]}\, t_{i} + \varepsilon^{(x_{1})}_{i} \\
       0 &= \beta^{(x_{1})}_{0} + \beta^{(x_{1})}_{1}\, t + b^{(x_{1})}_{0,\mathrm{id}} + b^{(x_{1})}_{1,\mathrm{id}}\, t - u^{(x_{1} \to y)}_{\mathrm{id},t}, \quad \left(\mathrm{id}, t\right) \in \mathcal{D}_{y} \\
-      \operatorname{logit}\left(\mu^{(y)}_{i}\right) &= \beta^{(y)}_{0} + \beta^{(y)}_{1}\, t_{i} + \gamma_{y,x_{1}}\,u^{(x_{1} \to y)}_{\mathrm{id}[i],t_{i}} \\
+      \mathrm{logit}\left(\mu^{(y)}_{i}\right) &= \beta^{(y)}_{0} + \beta^{(y)}_{1}\, t_{i} + \gamma_{y,x_{1}}\,u^{(x_{1} \to y)}_{\mathrm{id}[i],t_{i}} \\
       \varepsilon^{(x_{1})}_{i} &\sim \mathcal{N}\left(0, \left(\tau^{(x_{1})}_{\varepsilon}\right)^{-1}\right) \\
       \left(b^{(x_{1})}_{0,l}, b^{(x_{1})}_{1,l}\right)^\top &\sim \mathcal{N}\left(\mathbf{0}, \left(\mathbf{Q}^{(x_{1})}_{\mathrm{id}}\right)^{-1}\right), \quad l = 1, \ldots, n_{\mathrm{id}} \\
       y_{i} &\sim \mathrm{Beta}\left(\mu^{(y)}_{i}\, \phi^{(y)}, \left(1 - \mu^{(y)}_{i}\right) \phi^{(y)}\right) \\
@@ -24,7 +24,7 @@
       0 &= \beta^{(x_{1})}_{0} + \beta^{(x_{1})}_{1}\, t + b^{(x_{1})}_{0,\mathrm{id}} + b^{(x_{1})}_{1,\mathrm{id}}\, t - u^{(x_{1} \to k)}_{\mathrm{id},t}, \quad \left(\mathrm{id}, t\right) \in \mathcal{D}_{k} \\
       0 &= \beta^{(x_{2})}_{0} + \beta^{(x_{2})}_{1}\, t + b^{(x_{2})}_{0,\mathrm{id}} - u^{(x_{2} \to k)}_{\mathrm{id},t}, \quad \left(\mathrm{id}, t\right) \in \mathcal{D}_{k} \\
       0 &= \beta^{(x_{2})}_{0} + \beta^{(x_{2})}_{1}\, t + b^{(x_{2})}_{0,\mathrm{id}} - u^{(x_{2} \to \mathit{cnt})}_{\mathrm{id},t}, \quad \left(\mathrm{id}, t\right) \in \mathcal{D}_{\mathit{cnt}} \\
-      \operatorname{logit}\left(p^{(k)}_{i}\right) &= \beta^{(k)}_{0} + \beta^{(k)}_{1}\, t_{i} + \gamma_{k,x_{1}}\,u^{(x_{1} \to k)}_{\mathrm{id}[i],t_{i}} + \gamma_{k,x_{2}}\,u^{(x_{2} \to k)}_{\mathrm{id}[i],t_{i}} \\
+      \mathrm{logit}\left(p^{(k)}_{i}\right) &= \beta^{(k)}_{0} + \beta^{(k)}_{1}\, t_{i} + \gamma_{k,x_{1}}\,u^{(x_{1} \to k)}_{\mathrm{id}[i],t_{i}} + \gamma_{k,x_{2}}\,u^{(x_{2} \to k)}_{\mathrm{id}[i],t_{i}} \\
       \log\left(\lambda^{(\mathit{cnt})}_{i}\right) &= \beta^{(\mathit{cnt})}_{0} + \beta^{(\mathit{cnt})}_{1}\, \mathbb{I}\left[\mathit{grp}_{i} = \text{b}\right] + \beta^{(\mathit{cnt})}_{2}\, \mathbb{I}\left[\mathit{grp}_{i} = \text{c}\right] + \gamma_{\mathit{cnt},x_{2}}\,u^{(x_{2} \to \mathit{cnt})}_{\mathrm{id}[i],t_{i}} \\
       \varepsilon^{(x_{1})}_{i} &\sim \mathcal{N}\left(0, \left(\tau^{(x_{1})}_{\varepsilon}\right)^{-1}\right) \\
       \left(b^{(x_{1})}_{0,l}, b^{(x_{1})}_{1,l}\right)^\top &\sim \mathcal{N}\left(\mathbf{0}, \left(\mathbf{Q}^{(x_{1})}_{\mathrm{id}}\right)^{-1}\right), \quad l = 1, \ldots, n_{\mathrm{id}} \\

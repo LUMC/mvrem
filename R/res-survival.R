@@ -4,15 +4,16 @@
 #'
 #' The Kaplan-Meier estimate of the observed survival times and the survival
 #' function of the fitted model, averaged over the subjects:
-#' \deqn{\bar S(t) = \frac{1}{n} \sum_i \exp(-\lambda_i t^\alpha),}{S(t) = mean_i exp(-lambda_i t^alpha),}
-#' with \eqn{\log \lambda_i} the linear predictor of subject \eqn{i} (incl. its
-#' random effects and the `scaled()` associations; \eqn{\alpha = 1} for
-#' [exponentialSurvFamily()]). Comparing the two curves checks the fit of the
+#' \deqn{\bar S(t) = \frac{1}{n} \sum_i S_i(t),}{S(t) = mean_i S_i(t),}
+#' with \eqn{S_i} the survival function of the family (see [families]) at the linear predictor
+#' of subject \eqn{i} (incl. its random effects and the `scaled()` associations), e.g.
+#' \eqn{\exp(-\lambda_i t^\alpha)} with \eqn{\log \lambda_i} the linear predictor for
+#' [weibullSurvFamily()] (\eqn{\alpha = 1} for [exponentialSurvFamily()]). Comparing the two curves checks the fit of the
 #' baseline hazard and of the covariates together. `plot()` draws them in the
 #' panel of a survival response.
 #'
 #' The model curve is computed at the posterior means of the linear predictors
-#' and of \eqn{\alpha} (plug-in). When the fit keeps INLA's integration points
+#' and of the family's shape or precision (plug-in). When the fit keeps INLA's integration points
 #' (`jsm(..., keep = "samples")`, see
 #' [predict.mvremModel()]) the curve is instead the posterior mean of
 #' \eqn{\bar S(t)} over `nsamples` joint posterior draws, with a pointwise 95%
@@ -143,35 +144,50 @@ kaplanMeier <- function(time, event) {
 # at the posterior means of the linear predictor and of alpha.
 modelSurvival <- function(x, r, k, grid, dr = NULL, nsamples = 0L) {
   inl <- x$inla
-  # the Weibull shape: INLA's row when estimated, else its fixed value (B26); 1 = exponential
-  alphaName <- NULL
-  alphaFixed <- 1
-  if (identical(x$forms$out[[r]]$family$kind, "weibull")) {
+  kind <- x$forms$out[[r]]$family$kind
+  # the family's shape / precision: INLA's row when estimated, else its fixed value (B26);
+  # none for the exponential (alpha = 1)
+  h <- switch(kind, weibull = "alpha", loglogistic = "alpha", lognormalsurv = "prec", NULL)
+  hName <- NULL
+  hFixed <- 1
+  if (!is.null(h)) {
     ht <- hyperTable(x)
-    alphaName <- ht$.inla[ht$response == r & ht$type %in% "family" & ht$short %in% "alpha"]
-    if (!length(alphaName)) {
-      alphaName <- NULL
-      alphaFixed <- fixedFamilyHyper(x, r, "alpha")
-      if (is.null(alphaFixed)) stop("Internal: no Weibull shape found for '", r, "'.", call. = FALSE)
+    hName <- ht$.inla[ht$response == r & ht$type %in% "family" & ht$short %in% h]
+    if (!length(hName)) {
+      hName <- NULL
+      hFixed <- fixedFamilyHyper(x, r, h)
+      if (is.null(hFixed)) stop("Internal: no ", h, " found for '", r, "'.", call. = FALSE)
     }
   }
-  pt <- function(eta, alpha) {                                  # rows x times
-    lam <- exp(eta)
-    colMeans(exp(-outer(lam, grid^alpha)))
-  }
+  S <- survivalFunction(kind)
+  pt <- function(eta, theta) colMeans(S(eta, theta, grid))      # rows x times, averaged over rows
   if (is.null(dr)) {
     rows <- observationRows(as.character(stackRows(inl)$.block), r)
     eta <- x$fit$summary.linear.predictor$mean[rows][k]
-    alpha <- if (is.null(alphaName)) alphaFixed else x$fit$summary.hyperpar[alphaName, "mean"]
-    return(list(surv = pt(eta, alpha), lower = NA_real_, upper = NA_real_))
+    theta <- if (is.null(hName)) hFixed else x$fit$summary.hyperpar[hName, "mean"]
+    return(list(surv = pt(eta, theta), lower = NA_real_, upper = NA_real_))
   }
   smp <- etaSampler(x, inl, dr, nsamples)
   eta <- smp$etaRows(r, inl$stacks[[r]]$main[k, , drop = FALSE])
-  alpha <- if (is.null(alphaName)) rep(alphaFixed, nsamples) else smp$hyperRow(alphaName, "Weibull shape")
-  S <- vapply(seq_len(nsamples), function(s) pt(eta[, s], alpha[s]), numeric(length(grid)))
-  q <- apply(S, 1L, stats::quantile, c(0.025, 0.975), names = FALSE)
-  list(surv = rowMeans(S), lower = q[1L, ], upper = q[2L, ])
+  theta <- if (is.null(hName)) rep(hFixed, nsamples) else smp$hyperRow(hName, paste("survival", h))
+  Sd <- vapply(seq_len(nsamples), function(s) pt(eta[, s], theta[s]), numeric(length(grid)))
+  q <- apply(Sd, 1L, stats::quantile, c(0.025, 0.975), names = FALSE)
+  list(surv = rowMeans(Sd), lower = q[1L, ], upper = q[2L, ])
 }
+
+# The survival function of a survival family (kind): function(eta, theta, t) giving the matrix
+# rows (linear predictors eta) x times t; theta = the Weibull / log-logistic shape alpha or the
+# log-normal precision tau (ignored for the exponential).
+survivalFunction <- function(kind)
+  switch(kind,
+    weibull = ,
+    exponential = function(eta, theta, t) exp(-outer(exp(eta), if (kind == "weibull") t^theta else t)),
+    # INLA lognormalsurv: log T ~ N(eta, 1 / tau)
+    lognormalsurv = function(eta, theta, t)
+      1 - stats::pnorm(outer(-eta, log(pmax(t, .Machine$double.xmin)), `+`) * sqrt(theta)),
+    # INLA loglogisticsurv variant 1 with link neglog: S(t) = 1 / (1 + (exp(-eta) t)^alpha)
+    loglogistic = function(eta, theta, t) 1 / (1 + outer(exp(-eta), t)^theta),
+    stop("Internal: no survival function for family kind '", kind, "'.", call. = FALSE))
 
 # Step-function coordinates of a Kaplan-Meier curve (time, surv), continued to `tmax`.
 kmSteps <- function(time, surv, tmax = max(time)) {

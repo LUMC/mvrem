@@ -21,6 +21,8 @@ resolveTimeVariable <- function(forms, dat, time = NULL) {
            call. = FALSE)
     return(list(variable = time, source = "given", candidates = cand))
   }
+  # a survival model on its own (T62): its covariates are not times (the time is the response)
+  if (!length(forms$long) && !length(latentParts(forms))) cand <- character()
   if (!length(cand)) return(list(variable = NA_character_, source = "none", candidates = cand))
   if (length(cand) > 1L)
     message("Time variable: '", cand[1L], "' (the numeric covariate of most formulae; other ",

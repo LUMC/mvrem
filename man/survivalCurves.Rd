@@ -42,16 +42,17 @@ Attributes \code{band} (TRUE if the model curve has a band), \code{nsamples} and
 \description{
 The Kaplan-Meier estimate of the observed survival times and the survival
 function of the fitted model, averaged over the subjects:
-\deqn{\bar S(t) = \frac{1}{n} \sum_i \exp(-\lambda_i t^\alpha),}{S(t) = mean_i exp(-lambda_i t^alpha),}
-with \eqn{\log \lambda_i} the linear predictor of subject \eqn{i} (incl. its
-random effects and the \code{scaled()} associations; \eqn{\alpha = 1} for
-\code{\link[=exponentialSurvFamily]{exponentialSurvFamily()}}). Comparing the two curves checks the fit of the
+\deqn{\bar S(t) = \frac{1}{n} \sum_i S_i(t),}{S(t) = mean_i S_i(t),}
+with \eqn{S_i} the survival function of the family (see \link{families}) at the linear predictor
+of subject \eqn{i} (incl. its random effects and the \code{scaled()} associations), e.g.
+\eqn{\exp(-\lambda_i t^\alpha)} with \eqn{\log \lambda_i} the linear predictor for
+\code{\link[=weibullSurvFamily]{weibullSurvFamily()}} (\eqn{\alpha = 1} for \code{\link[=exponentialSurvFamily]{exponentialSurvFamily()}}). Comparing the two curves checks the fit of the
 baseline hazard and of the covariates together. \code{plot()} draws them in the
 panel of a survival response.
 }
 \details{
 The model curve is computed at the posterior means of the linear predictors
-and of \eqn{\alpha} (plug-in). When the fit keeps INLA's integration points
+and of the family's shape or precision (plug-in). When the fit keeps INLA's integration points
 (\code{jsm(..., keep = "samples")}, see
 \code{\link[=predict.mvremModel]{predict.mvremModel()}}) the curve is instead the posterior mean of
 \eqn{\bar S(t)} over \code{nsamples} joint posterior draws, with a pointwise 95\%

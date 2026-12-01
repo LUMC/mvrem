@@ -251,13 +251,16 @@ coef.mvremModel <- function(object, ...) {
 print.mvremModel <- function(x, ...) {
   inl <- x$inla
   single <- !length(x$forms$out) && !length(latentParts(x$forms))
+  survAlone <- isUnlinkedModel(x$forms) && length(x$forms$out) == 1L   # T62
   cat(if (single) "Mixed model (mvrem; one longitudinal formula, no outcome)" else
+        if (survAlone) "Survival model (mvrem; one survival formula, no marker)" else
         "Multivariate joint model (mvrem)", "\n\n", sep = "")
   famText <- function(p) paste0(p$response, " (", p$family$family, ")")
   # a model of one longitudinal formula has no outcomes and no associations: lines left out
   if (length(x$forms$out))
     cat("Outcomes:      ", paste(vapply(x$forms$out, famText, ""), collapse = ", "), "\n", sep = "")
-  cat("Longitudinal:  ", paste(vapply(x$forms$long, famText, ""), collapse = ", "), "\n", sep = "")
+  if (length(x$forms$long))
+    cat("Longitudinal:  ", paste(vapply(x$forms$long, famText, ""), collapse = ", "), "\n", sep = "")
   latent <- latentParts(x$forms)
   if (length(latent))
     cat("Latent:        ", paste(names(latent), collapse = ", "), " (no observations)\n", sep = "")

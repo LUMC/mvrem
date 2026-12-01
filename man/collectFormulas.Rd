@@ -67,8 +67,9 @@ categorical variable \code{arm} of the outcome data (each row uses its level's c
 the main effect \code{arm} in the formula, as an interaction); outcome formulae only. Further arguments of \code{scaled(x, ...)} set non-default
 parameters of the association. Every longitudinal response must be named in
 some \code{scaled()} term (otherwise an error): all equations are linked. The
-exception is a model of ONE longitudinal formula: a mixed model without
-outcomes or links.
+exception is a model of ONE formula: a longitudinal one is a mixed model without
+outcomes or links, and one with a survival family (see \link{families}; written with or without
+\code{outcome()}) a survival model without markers.
 
 The formulae are given as ONE list (or a single formula): a formula with a
 \code{scaled()} term is an outcome, a formula without one is longitudinal and must

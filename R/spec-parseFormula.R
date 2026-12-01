@@ -23,8 +23,9 @@
 #' the main effect `arm` in the formula, as an interaction); outcome formulae only. Further arguments of `scaled(x, ...)` set non-default
 #' parameters of the association. Every longitudinal response must be named in
 #' some `scaled()` term (otherwise an error): all equations are linked. The
-#' exception is a model of ONE longitudinal formula: a mixed model without
-#' outcomes or links.
+#' exception is a model of ONE formula: a longitudinal one is a mixed model without
+#' outcomes or links, and one with a survival family (see [families]; written with or without
+#' `outcome()`) a survival model without markers.
 #'
 #' The formulae are given as ONE list (or a single formula): a formula with a
 #' `scaled()` term is an outcome, a formula without one is longitudinal and must
@@ -87,6 +88,10 @@ collectFormulas <- function(form = NULL, family = NULL, prior = NULL) {
   # all formulae parsed, in the order passed; the role comes from the syntax (scaled() terms,
   # `outcome()` / `latent()` on the left-hand side)
   parsed <- splitParsed(form)$parsed
+  # T62: one formula with a survival family is a survival model on its own (an outcome without
+  # links), written with or without outcome() on the left-hand side
+  alone <- isSurvivalAlone(parsed, family)
+  if (alone && parsed[[1L]]$part == "long") parsed[[1L]] <- parseJsmFormula(parsed[[1L]]$formula, "out")
   role <- vapply(parsed, `[[`, "", "part")
   byRole <- function(r) {
     p <- parsed[role == r]
@@ -101,7 +106,7 @@ collectFormulas <- function(form = NULL, family = NULL, prior = NULL) {
   if (length(dup))
     stop("Response(s) defined more than once: ", paste(dup, collapse = ", "), call. = FALSE)
 
-  checkScaledTargets(out, long, latent)
+  checkScaledTargets(out, long, latent, alone)
   checkScaledAt(out, long, latent)
   checkOutcomeCovariates(out, long, latent)
   latent <- lapply(latent, addLinkVariables, long = long, latent = latent)
@@ -150,7 +155,7 @@ formulaVariables <- function(p, response = TRUE) {
 # outcome; the model has at least one scaled() term and every longitudinal response is
 # the target of one (all equations are linked), unless it is one longitudinal formula
 # (a lone `outcome(z) ~` formula: error pointing to that).
-checkScaledTargets <- function(out, long, latent = list()) {
+checkScaledTargets <- function(out, long, latent = list(), survivalAlone = FALSE) {
   for (o in c(out, latent)) {
     targets <- scaledTargets(o)
     allowed <- if (o$part == "latent") names(long) else c(names(long), names(latent))
@@ -172,7 +177,7 @@ checkScaledTargets <- function(out, long, latent = list()) {
            paste(dupT, collapse = ", "), " (several scaled() terms of one target need different `at`).",
            call. = FALSE)
   }
-  if (isSingleLongitudinal(c(out, long, latent))) return(invisible())
+  if (isSingleLongitudinal(c(out, long, latent)) || survivalAlone) return(invisible())
   if (length(out) == 1L && !length(long) && !length(latent) && !length(out[[1L]]$scaled))
     stop("A model of one formula is a longitudinal model: write it without outcome(), as `",
          out[[1L]]$lhs, " ~ ...`.", call. = FALSE)
@@ -217,6 +222,23 @@ checkOutcomeCovariates <- function(out, long, latent = list()) {
 # completeness, while a model of several formulae must link every longitudinal one.
 isSingleLongitudinal <- function(parsed)
   length(parsed) == 1L && identical(parsed[[1L]]$part, "long")
+
+# A model of one formula without scaled() terms whose family (in `family`, the argument of
+# collectFormulas()) is a survival family (T62): a survival model on its own, without markers or
+# links, e.g. the reference model of a joint model. Its formula is an outcome whatever its
+# left-hand side (`time | event(status) ~ ...` or `outcome(time) | event(status) ~ ...`).
+isSurvivalAlone <- function(parsed, family) {
+  if (length(parsed) != 1L || parsed[[1L]]$part == "latent" || length(parsed[[1L]]$scaled))
+    return(FALSE)
+  f <- checkFamilyList(family, "family")[[parsed[[1L]]$response]]
+  if (is.character(f)) f <- familyFromName(f, "family")
+  inherits(f, "mvremFamily") && "event" %in% f$aux
+}
+
+# A model without links: one longitudinal formula (a mixed model) or one survival outcome (T62).
+isUnlinkedModel <- function(forms)
+  !length(latentParts(forms)) && length(forms$out) + length(forms$long) == 1L &&
+    !any(vapply(forms$out, function(o) length(o$scaled) > 0L, NA))
 
 # The variables a linked formula is evaluated at (its groups and covariates); for a latent
 # equation also those of its own targets (its zero rows evaluate them).
@@ -440,6 +462,8 @@ checkAux <- function(p) {
     stop(paste0(bad, "()", collapse = ", "), " on the left-hand side of the formula for '",
          p$response, "' is not used by family '", p$family$family, "'",
          if (length(takes)) paste0(" (it takes ", paste0(takes, "()", collapse = ", "), ")"),
+         if ("event" %in% bad) paste0("; event() needs a survival family, e.g. family = list(",
+                                      p$response, " = weibullSurvFamily())"),
          ".", call. = FALSE)
   if ("event" %in% p$family$aux && is.null(p$aux$event))
     stop("Survival family '", p$family$family, "' of '", p$response, "' needs the event ",

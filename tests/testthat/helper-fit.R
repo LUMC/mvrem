@@ -46,3 +46,19 @@ maskNumbers <- function(s) {
   s <- gsub("(?<![A-Za-z0-9.])-?[0-9]+(\\.[0-9]+)?(e[-+]?[0-9]+)?", "#", s, perl = TRUE)
   gsub(" +", " ", s)
 }
+
+# Survival data of one row per subject (T62, T6): covariates x (numeric) and arm (A / B), times
+# from `dist` ("weibull": proportional hazards, log lambda = -1 + 0.5 x + 0.4 armB, alpha 1.5;
+# "lognormal" / "loglogistic": AFT, log T = 0.5 + 0.4 x - 0.3 armB + error), uniform censoring.
+fxSurvivalOnly <- function(dist, n = 300, seed = 3) {
+  set.seed(seed)
+  d <- data.frame(id = seq_len(n), x = stats::rnorm(n), arm = sample(c("A", "B"), n, TRUE))
+  tt <- switch(dist,
+    weibull = (-log(stats::runif(n)) / exp(-1 + 0.5 * d$x + 0.4 * (d$arm == "B")))^(1 / 1.5),
+    exp(0.5 + 0.4 * d$x - 0.3 * (d$arm == "B") +
+          if (dist == "lognormal") stats::rnorm(n, 0, 0.8) else stats::rlogis(n, 0, 0.6)))
+  cens <- stats::runif(n, 0, if (dist == "weibull") 4 else 8)
+  d$time <- pmin(tt, cens)
+  d$status <- as.integer(tt <= cens)
+  d
+}

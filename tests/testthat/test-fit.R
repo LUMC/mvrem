@@ -1565,3 +1565,63 @@ test_that("latentHyperRows(): the only builder of INLA's latent row names (D1)",
   expect_equal(b$effect[b$short == "prec"], m$inla$random$x1[[1]]$effects)
   expect_equal(b$effect2[b$short == "rho"], "t")
 })
+
+test_that("jsm(): a single survival formula is a survival model without markers (T62)", {
+  d <- fxSurvivalOnly("weibull")
+  m0 <- jsm(time | event(status) ~ x + arm, data = d, family = list(time = weibullSurvFamily()), fit = FALSE)
+  expect_identical(modelResponses(m0), "time")
+  expect_length(modelFormulas(m0)$long, 0L)
+  expect_length(inlaSpec(m0)$zero, 0L)
+  expect_true(is.na(timeVariable(m0)))                       # covariates of a survival formula are not times
+  out <- capture.output(print(m0))
+  expect_match(out[1L], "Survival model (mvrem; one survival formula, no marker)", fixed = TRUE)
+  expect_false(any(grepl("^Longitudinal:|^Associations:", out)))
+  expect_false(grepl("\\gamma", format(latexEquation(m0)), fixed = TRUE))
+  skip_if_not_installed("INLA")
+  skip_if_not_installed("survival")
+  m <- jsm(outcome(time) | event(status) ~ x + arm, data = d, family = list(time = "weibullsurv"), threads = 1)
+  # survreg() fits the same Weibull model as an AFT: beta_PH = -beta_AFT / scale, alpha = 1 / scale
+  sr <- survival::survreg(survival::Surv(time, status) ~ x + arm, data = d, dist = "weibull")
+  fe <- fixedEffects(m)
+  expect_equal(fe$mean, unname(-stats::coef(sr) / sr$scale), tolerance = 0.03)
+  h <- hyperparameters(m)
+  expect_equal(h$mean[h$parameter == "alpha"], 1 / sr$scale, tolerance = 0.05)
+  expect_equal(nrow(associations(m)), 0L)
+  sc <- survivalCurves(m)
+  expect_setequal(unique(sc$curve), c("km", "model"))
+  expect_error(residuals(m), "survival responses")
+})
+
+test_that("lognormalSurvFamily() / loglogisticSurvFamily(): AFT coefficients (log time ratios) as survreg() (T6)", {
+  skip_if_not_installed("INLA")
+  skip_if_not_installed("survival")
+  for (dist in c("lognormal", "loglogistic")) {
+    d <- fxSurvivalOnly(dist, n = 400, seed = 5)
+    fam <- if (dist == "lognormal") lognormalSurvFamily() else loglogisticSurvFamily()
+    m <- jsm(time | event(status) ~ x + arm, data = d, family = list(time = fam), threads = 1)
+    sr <- survival::survreg(survival::Surv(time, status) ~ x + arm, data = d, dist = dist)
+    expect_equal(fixedEffects(m)$mean, unname(stats::coef(sr)), tolerance = 0.03, info = dist)
+    h <- hyperparameters(m)
+    if (dist == "lognormal") {
+      tau <- h$mean[h$parameter == "precision"]
+      expect_equal(1 / sqrt(tau), sr$scale, tolerance = 0.05, info = dist)
+    } else {
+      expect_equal(h$mean[h$parameter == "alpha"], 1 / sr$scale, tolerance = 0.06, info = dist)
+    }
+    # the model's survival curve follows the Kaplan-Meier estimate and uses the family's S(t)
+    sc <- survivalCurves(m)
+    km <- sc[sc$curve == "km", ]
+    md <- sc[sc$curve == "model", ]
+    expect_lt(max(abs(stats::approx(md$time, md$surv, km$time)$y - km$surv), na.rm = TRUE), 0.06)
+    expect_equal(md$surv[1], 1)
+    expect_true(all(diff(md$surv) <= 1e-12))
+    tex <- format(latexEquation(m))
+    expect_match(tex, if (dist == "lognormal") "LogNormal" else "LogLogistic", fixed = TRUE)
+  }
+  # a time of 0 is not allowed for the log-time families
+  d <- fxSurvivalOnly("lognormal", n = 50)
+  d$time[1] <- 0
+  d$status[1] <- 0
+  expect_error(jsm(time | event(status) ~ x, data = d, family = list(time = lognormalSurvFamily()), fit = FALSE),
+               "must be positive \\(log-time families\\)")
+})

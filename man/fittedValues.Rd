@@ -60,8 +60,9 @@ Fitted means are on the scale of the response's mean: for \code{trials()}
 responses a proportion and for \code{exposure()} responses a rate (the observed
 value in column \code{observed} is on the same scale). Rows with a missing
 response get a prediction. For a survival response the fitted value is
-INLA's \eqn{\lambda = \exp(\eta)} (hazard scale, see \link{families}), not a
-mean time, and \code{observed} is \code{NA}; survival responses have no residuals.
+INLA's inverse link of the linear predictor, not a mean time (the hazard scale
+\eqn{\lambda = \exp(\eta)} for the Weibull and exponential, see \link{families} for the
+AFT families), and \code{observed} is \code{NA}; survival responses have no residuals.
 
 The criteria need INLA to compute them: fit with \code{jsm(..., keep = "criteria")}
 (or add them with \code{m <- update(m, keep = "criteria")}).

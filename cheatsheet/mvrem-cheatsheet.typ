@@ -135,7 +135,8 @@ estimatesTable(m)      # every estimate
   (fn("control"), [rarely: #cd("list(zeroLogPrec = -6)")]),
   (fn("inlaOptions"), [more #cd("INLA::inla()") arguments]),
 )
-#note[One longitudinal formula alone is a mixed model: #cd("jsm(x ~ t + (1 | id), d)").]
+#note[One formula alone: a longitudinal one is a mixed model, #cd("jsm(x ~ t + (1 | id), d)"); a survival one
+(#cd("time | event(status) ~ x")) a survival model without markers.]
 
 #section("Scale of the responses")
 A Gaussian marker should have an SD between about 0.05 and 10, and SD(outcome) / SD(marker) should be
@@ -225,13 +226,16 @@ An effect may be in one block per group only.]
     fn("zeroInflatedNegBinomialFamily()"), [count · #cd("size"), #cd("prob")],
     fn("weibullSurvFamily()"), [time · #cd("alpha")],
     fn("exponentialSurvFamily()"), [time],
+    fn("lognormalSurvFamily()"), [time (AFT) · #cd("prec")],
+    fn("loglogisticSurvFamily()"), [time (AFT) · #cd("alpha")],
     fn("inlaFamily(\"name\")"), [any INLA · #cd("hyper")],
     fn("latentSpec()"), [latent · #cd("logPrec")],
   )
 }
 #note[#cd("link = ") in the constructor: #cd("binomialFamily(link = \"probit\")"). An INLA name
-(#cd("\"poisson\"")) is the constructor with its defaults. Survival: $log lambda$ is the linear
-predictor, so $gamma$ is a log hazard ratio; one row per subject (the marker at #cd("t") of that row).]
+(#cd("\"poisson\"")) is the constructor with its defaults. Survival, one row per subject (the marker at
+#cd("t") of that row): Weibull / exponential $gamma$ = log hazard ratio; AFT $gamma$ = log time ratio
+(positive: longer survival).]
 
 #section("Predict, update, inspect")
 #entries(w: 47%,

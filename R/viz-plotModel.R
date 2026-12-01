@@ -156,7 +156,8 @@ diagramGeometry <- function(nodes, detail, cex) {
   colLines <- function(side) sum(vapply(Filter(function(n) n$side == side, nodes),
                                        function(n) length(n$lines) + st$boxLinesFit, 0))
   sides <- vapply(nodes, `[[`, "", "side")
-  alone <- all(sides == "L")                     # a model of one longitudinal formula: one box, centred
+  # a model of one longitudinal formula, or one survival outcome (T62): one box, centred
+  alone <- length(nodes) == 1L && sides[1L] %in% c("L", "R")
   nCol <- if (alone) 1L else if (any(sides == "M")) 3L else 2L   # E38: latent column
   repeat {
     wIn <- max(unlist(lapply(nodes, function(n) graphics::strwidth(n$lines, "inches", cex)))) + st$boxPadIn
@@ -170,7 +171,7 @@ diagramGeometry <- function(nodes, detail, cex) {
   wx <- wIn * xu
   xL <- wx / 2; xR <- 1 - wx / 2                 # box centres
   list(cex = cex, lh = lh, yu = yu, wx = wx, xL = xL, xR = xR, x0 = xL + wx / 2, x1 = xR - wx / 2,
-       xc = c(L = if (alone) 0.5 else xL, M = 0.5, R = xR),
+       xc = c(L = if (alone) 0.5 else xL, M = 0.5, R = if (alone) 0.5 else xR),
        side = stats::setNames(vapply(nodes, `[[`, "", "side"), vapply(nodes, `[[`, "", "id")),
        pos = c(stackBoxes(nodes, "L", lh, yu), stackBoxes(nodes, "M", lh, yu), stackBoxes(nodes, "R", lh, yu)))
 }

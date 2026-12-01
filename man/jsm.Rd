@@ -129,7 +129,9 @@ The formulae are given as one list (\code{form}): outcomes are the formulae with
 \code{outcome(z) ~ ...}. A formula \code{latent(eta) ~ ...} is an unobserved latent
 equation linking markers to outcomes (see \code{\link[=latentSpec]{latentSpec()}}). A single
 longitudinal formula on its own (\code{jsm(x ~ t + (1 | id), data = d)}) is a mixed
-model without outcomes or links.
+model without outcomes or links, and a single survival formula on its own
+(\code{jsm(time | event(status) ~ x, data = d, family = list(time = weibullSurvFamily()))})
+a survival model without markers, e.g. the reference for a joint model.
 }
 \section{Advanced}{
  the pipeline steps: \code{jsm()} runs \code{\link[=collectFormulas]{collectFormulas()}}

@@ -15,6 +15,8 @@
 \alias{zeroInflatedNegBinomialFamily}
 \alias{weibullSurvFamily}
 \alias{exponentialSurvFamily}
+\alias{lognormalSurvFamily}
+\alias{loglogisticSurvFamily}
 \alias{inlaFamily}
 \title{Likelihood families}
 \usage{
@@ -48,6 +50,10 @@ zeroInflatedNegBinomialFamily(
 weibullSurvFamily(alpha = NULL, link = "log", control = list())
 
 exponentialSurvFamily(link = "log", control = list())
+
+lognormalSurvFamily(prec = NULL, control = list())
+
+loglogisticSurvFamily(alpha = NULL, control = list())
 
 inlaFamily(family, link = NULL, hyper = list(), control = list())
 }
@@ -98,23 +104,43 @@ response's entry of INLA's \code{control.family}.
    \code{zeroInflatedNegBinomialFamily()} \tab \verb{zeroinflatednbinomial<type>} \tab count \tab \code{size}, \code{prob} \tab \code{exposure()} \cr
    \code{weibullSurvFamily()} \tab \code{weibullsurv} \tab time >= 0 (0 only censored) \tab \code{alpha} (shape \eqn{\alpha}) \tab \code{event()} (required) \cr
    \code{exponentialSurvFamily()} \tab \code{exponentialsurv} \tab time >= 0 (0 only censored) \tab  \tab \code{event()} (required) \cr
+   \code{lognormalSurvFamily()} \tab \code{lognormalsurv} \tab time > 0 \tab \code{prec} (\eqn{\tau} of \eqn{\log T}) \tab \code{event()} (required) \cr
+   \code{loglogisticSurvFamily()} \tab \code{loglogisticsurv} \tab time > 0 \tab \code{alpha} (shape \eqn{\alpha}) \tab \code{event()} (required) \cr
    \code{inlaFamily()} \tab any (non-survival) \tab  \tab any \tab \code{trials()}, \code{exposure()}, \code{weights()} \cr
 }
 
 
-\strong{Survival outcomes.} \code{weibullSurvFamily()} and \code{exponentialSurvFamily()}
-model a time to event with right censoring, written as
-\code{time | event(status) ~ ...} (\code{status} 1 = the event was observed at \code{time},
-0 = censored at \code{time}), one row per subject. INLA's \code{weibullsurv} (variant 0)
-has hazard \eqn{h(t) = \alpha \lambda t^{\alpha - 1}} and survival
+\strong{Survival outcomes.} \code{weibullSurvFamily()}, \code{exponentialSurvFamily()},
+\code{lognormalSurvFamily()} and \code{loglogisticSurvFamily()} model a time to event with right
+censoring, written as \code{time | event(status) ~ ...} (\code{status} 1 = the event was observed at
+\code{time}, 0 = censored at \code{time}), one row per subject. The marker enters at the values of its
+covariates given in the outcome row (e.g. \code{t = time}, or \code{scaled(x, at = list(t = 0))}). A
+survival formula may also be a model on its own, without markers: \code{jsm(time | event(status) ~ x + arm, data = d, family = list(time = weibullSurvFamily()))}, e.g. the reference for a
+joint model.
+
+\emph{Proportional hazards.} INLA's \code{weibullsurv} (variant 0) has hazard
+\eqn{h(t) = \alpha \lambda t^{\alpha - 1}} and survival
 \eqn{S(t) = \exp(-\lambda t^\alpha)} with \eqn{\log \lambda} the linear
-predictor (the exponential is \eqn{\alpha = 1}), so an association
-coefficient is a log hazard ratio. The marker enters the hazard at the values
-of its covariates given in the outcome row (e.g. \code{t = time}). \link[=plot.mvremModel]{plot()}
-draws a survival response as its Kaplan-Meier curve with the model's survival
-curve (\code{\link[=survivalCurves]{survivalCurves()}}). Survival responses have no residuals and cannot be predicted; their
-fitted value (\code{\link[=fittedValues]{fittedValues()}}) is \eqn{\lambda} (the hazard scale), not a
-mean time. A time of 0 is accepted for a censored row only.
+predictor (the exponential is \eqn{\alpha = 1}), so a coefficient, also an association
+coefficient, is a log hazard ratio: positive = shorter survival.
+
+\emph{Accelerated failure time (AFT).} \code{lognormalSurvFamily()}: \eqn{\log T \sim
+N(\mu, 1/\tau)} with \eqn{\mu} the linear predictor (INLA \code{lognormalsurv}),
+\eqn{S(t) = 1 - \Phi(\sqrt{\tau}(\log t - \mu))}. \code{loglogisticSurvFamily()}:
+\eqn{S(t) = 1 / (1 + (\lambda t)^\alpha)} with \eqn{\lambda = \exp(-\eta)} (INLA
+\code{loglogisticsurv}, variant 1 with the link \code{neglog}), i.e. \eqn{\log T = \eta +
+\epsilon / \alpha} with a standard logistic \eqn{\epsilon}; the median time is
+\eqn{\exp(\eta)}. In both a coefficient, also an association coefficient, is a log
+time ratio: positive = LONGER survival (the opposite sign to the hazard families), as
+\code{survival::survreg()} reports it (its \code{scale} is \eqn{1/\sqrt{\tau}} resp. \eqn{1/\alpha}).
+
+\link[=plot.mvremModel]{plot()} draws a survival response as its Kaplan-Meier curve with the
+model's survival curve (\code{\link[=survivalCurves]{survivalCurves()}}). Survival responses have no residuals and
+cannot be predicted; their fitted value (\code{\link[=fittedValues]{fittedValues()}}) is INLA's inverse link of the
+linear predictor, not a mean time: \eqn{\lambda} (hazard scale) for the Weibull and
+exponential, \eqn{\mu} (mean of \eqn{\log T}) for the log-normal and \eqn{\lambda}
+(1 / the median time) for the log-logistic. A time of 0 is accepted for a censored row of the
+Weibull and exponential only.
 
 \strong{Hyperparameter priors.} A hyperparameter argument is \code{NULL} (INLA's
 default prior), a prior constructor (see \link{priors}) or a raw INLA \code{hyper}

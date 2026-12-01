@@ -21,21 +21,42 @@
 #' | `zeroInflatedNegBinomialFamily()` | `zeroinflatednbinomial<type>` | count | `size`, `prob` | `exposure()` |
 #' | `weibullSurvFamily()` | `weibullsurv` | time >= 0 (0 only censored) | `alpha` (shape \eqn{\alpha}) | `event()` (required) |
 #' | `exponentialSurvFamily()` | `exponentialsurv` | time >= 0 (0 only censored) | | `event()` (required) |
+#' | `lognormalSurvFamily()` | `lognormalsurv` | time > 0 | `prec` (\eqn{\tau} of \eqn{\log T}) | `event()` (required) |
+#' | `loglogisticSurvFamily()` | `loglogisticsurv` | time > 0 | `alpha` (shape \eqn{\alpha}) | `event()` (required) |
 #' | `inlaFamily()` | any (non-survival) | | any | `trials()`, `exposure()`, `weights()` |
 #'
-#' **Survival outcomes.** `weibullSurvFamily()` and `exponentialSurvFamily()`
-#' model a time to event with right censoring, written as
-#' `time | event(status) ~ ...` (`status` 1 = the event was observed at `time`,
-#' 0 = censored at `time`), one row per subject. INLA's `weibullsurv` (variant 0)
-#' has hazard \eqn{h(t) = \alpha \lambda t^{\alpha - 1}} and survival
+#' **Survival outcomes.** `weibullSurvFamily()`, `exponentialSurvFamily()`,
+#' `lognormalSurvFamily()` and `loglogisticSurvFamily()` model a time to event with right
+#' censoring, written as `time | event(status) ~ ...` (`status` 1 = the event was observed at
+#' `time`, 0 = censored at `time`), one row per subject. The marker enters at the values of its
+#' covariates given in the outcome row (e.g. `t = time`, or `scaled(x, at = list(t = 0))`). A
+#' survival formula may also be a model on its own, without markers: `jsm(time | event(status) ~
+#' x + arm, data = d, family = list(time = weibullSurvFamily()))`, e.g. the reference for a
+#' joint model.
+#'
+#' *Proportional hazards.* INLA's `weibullsurv` (variant 0) has hazard
+#' \eqn{h(t) = \alpha \lambda t^{\alpha - 1}} and survival
 #' \eqn{S(t) = \exp(-\lambda t^\alpha)} with \eqn{\log \lambda} the linear
-#' predictor (the exponential is \eqn{\alpha = 1}), so an association
-#' coefficient is a log hazard ratio. The marker enters the hazard at the values
-#' of its covariates given in the outcome row (e.g. `t = time`). [plot()][plot.mvremModel()]
-#' draws a survival response as its Kaplan-Meier curve with the model's survival
-#' curve ([survivalCurves()]). Survival responses have no residuals and cannot be predicted; their
-#' fitted value ([fittedValues()]) is \eqn{\lambda} (the hazard scale), not a
-#' mean time. A time of 0 is accepted for a censored row only.
+#' predictor (the exponential is \eqn{\alpha = 1}), so a coefficient, also an association
+#' coefficient, is a log hazard ratio: positive = shorter survival.
+#'
+#' *Accelerated failure time (AFT).* `lognormalSurvFamily()`: \eqn{\log T \sim
+#' N(\mu, 1/\tau)} with \eqn{\mu} the linear predictor (INLA `lognormalsurv`),
+#' \eqn{S(t) = 1 - \Phi(\sqrt{\tau}(\log t - \mu))}. `loglogisticSurvFamily()`:
+#' \eqn{S(t) = 1 / (1 + (\lambda t)^\alpha)} with \eqn{\lambda = \exp(-\eta)} (INLA
+#' `loglogisticsurv`, variant 1 with the link `neglog`), i.e. \eqn{\log T = \eta +
+#' \epsilon / \alpha} with a standard logistic \eqn{\epsilon}; the median time is
+#' \eqn{\exp(\eta)}. In both a coefficient, also an association coefficient, is a log
+#' time ratio: positive = LONGER survival (the opposite sign to the hazard families), as
+#' `survival::survreg()` reports it (its `scale` is \eqn{1/\sqrt{\tau}} resp. \eqn{1/\alpha}).
+#'
+#' [plot()][plot.mvremModel()] draws a survival response as its Kaplan-Meier curve with the
+#' model's survival curve ([survivalCurves()]). Survival responses have no residuals and
+#' cannot be predicted; their fitted value ([fittedValues()]) is INLA's inverse link of the
+#' linear predictor, not a mean time: \eqn{\lambda} (hazard scale) for the Weibull and
+#' exponential, \eqn{\mu} (mean of \eqn{\log T}) for the log-normal and \eqn{\lambda}
+#' (1 / the median time) for the log-logistic. A time of 0 is accepted for a censored row of the
+#' Weibull and exponential only.
 #'
 #' **Hyperparameter priors.** A hyperparameter argument is `NULL` (INLA's
 #' default prior), a prior constructor (see [priors]) or a raw INLA `hyper`
@@ -203,6 +224,28 @@ exponentialSurvFamily <- function(link = "log", control = list()) {
 
 #' @rdname families
 #' @export
+lognormalSurvFamily <- function(prec = NULL, control = list()) {
+  newFamily("lognormalsurv", "lognormalsurv", "identity", "identity",
+            list(prec = prec), list(prec = hyperSpec("\\tau^{#r#}")),
+            control, aux = "event", support = "positiveSurvival")
+}
+
+#' @rdname families
+#' @export
+loglogisticSurvFamily <- function(alpha = NULL, control = list()) {
+  if (isNamedList(control) && "variant" %in% names(control))
+    stop("loglogisticSurvFamily() sets INLA's `variant` itself (1, with the link neglog): remove ",
+         "`variant` from `control`.", call. = FALSE)
+  # INLA variant 1, S(t) = 1 / (1 + (lambda t)^alpha), with lambda = exp(-eta) (link neglog):
+  # log T = eta + logistic / alpha, so coefficients are log time ratios (as in survreg())
+  newFamily("loglogisticsurv", "loglogistic", "neglog", "log",
+            list(alpha = alpha), list(alpha = hyperSpec("\\alpha^{#r#}", character())),
+            if (is.list(control)) c(list(variant = 1L), control) else control,
+            aux = "event", support = "positiveSurvival")
+}
+
+#' @rdname families
+#' @export
 inlaFamily <- function(family, link = NULL, hyper = list(), control = list()) {
   if (!isString(family))
     stop("`family` must be a single INLA likelihood name.", call. = FALSE)
@@ -311,10 +354,19 @@ checkInlaFamily <- function(family, where) {
          call. = FALSE)
   if (isTRUE(lik[[family]]$survival))
     stop("Survival likelihood '", family, "' (", where, ") is not supported; use ",
-         "weibullSurvFamily() or exponentialSurvFamily() with `time | event(status) ~ ...`.",
-         call. = FALSE)
+         "weibullSurvFamily(), exponentialSurvFamily(), lognormalSurvFamily() or ",
+         "loglogisticSurvFamily() with `time | event(status) ~ ...`.", call. = FALSE)
   invisible()
 }
+
+# What INLA's fitted value of a survival response is (its inverse link of the linear predictor):
+# for the proportional-hazards families the hazard scale lambda, for the AFT families (T6) the mean
+# of log T (log-normal) or 1 / the median time (log-logistic).
+survivalFittedScale <- function(fam)
+  switch(fam$kind,
+    lognormalsurv = "mean mu of log time",
+    loglogistic = "scale lambda (1 / median time)",
+    "hazard scale lambda")
 
 # Family object of an INLA likelihood name (the constructor with its defaults).
 familyFromName <- function(name, where) {
@@ -334,6 +386,8 @@ familyFromName <- function(name, where) {
     zeroinflatednbinomial1 = zeroInflatedNegBinomialFamily(1),
     weibullsurv = weibullSurvFamily(),
     exponentialsurv = exponentialSurvFamily(),
+    lognormalsurv = lognormalSurvFamily(),
+    loglogisticsurv = loglogisticSurvFamily(),
     {
       checkInlaFamily(name, where)
       suppressWarnings(inlaFamily(name))
@@ -414,6 +468,8 @@ checkResponse <- function(p, df) {
     positive = check(what, y, y > 0, "must be positive"),
     survival = check(what, y, y > 0 | (y == 0 & ev == 0),
                      "must be positive (0 only for a censored time)"),
+    # AFT families (T6): log T enters the likelihood, so a time of 0 is never allowed
+    positiveSurvival = check(what, y, y > 0, "must be positive (log-time families)"),
     unit = check(what, y, y > 0 & y < 1, "must be in (0, 1)"),
     count = check(what, y, y >= 0 & isInt(y), "must be non-negative integers"),
     binomial = if (is.null(n)) {
@@ -473,7 +529,7 @@ familyLatex <- function(fam, y, tag, rName, aux, obs = "i", resp = NULL) {
 # Symbol of the mean of a mean family (kind -> symbol; superscript tag and index added).
 familyMeans <- c(gaussian = "\\mu", gamma = "\\mu", beta = "\\mu", poisson = "\\lambda", nbinomial = "\\mu",
                  binomial = "p", betabinomial = "p", zip = "\\lambda", zinb = "\\mu", weibull = "\\lambda",
-                 exponential = "\\lambda")
+                 exponential = "\\lambda", lognormalsurv = "\\mu", loglogistic = "\\lambda")
 
 # Distributions of the mean families (kind -> function of the mean symbol m giving the
 # right-hand side of `y ~ ...`); the helpers are familyLatex()'s: sym / wsym = annotated
@@ -508,6 +564,12 @@ familyDistributions <- function(fam, sym, wsym, auxLatex, paren, normal) {
     weibull = function(m) paste0(distName("Weibull"), paren(sym("alpha"), ", ", m), ", \\quad S(t) = \\exp",
                                  paren("-", m, "\\, t^{", sym("alpha"), "}"), survivalStatus),
     exponential = function(m) paste0(distName("Exp"), paren(m), ", \\quad S(t) = \\exp", paren("-", m, "\\, t"),
+                                     survivalStatus),
+    lognormalsurv = function(m) paste0(distName("LogNormal"), paren(m, ", \\left(", sym("prec"), "\\right)^{-1}"),
+                                       ", \\quad S(t) = 1 - \\Phi", paren("\\sqrt{", sym("prec"), "}\\left(\\log t - ", m, "\\right)"),
+                                       survivalStatus),
+    loglogistic = function(m) paste0(distName("LogLogistic"), paren(sym("alpha"), ", ", m),
+                                     ", \\quad S(t) = 1 / \\left(1 + \\left(", m, "\\, t\\right)^{", sym("alpha"), "}\\right)",
                                      survivalStatus))
 }
 
@@ -518,8 +580,9 @@ linkLatex <- function(link, x) {
   switch(link,
     identity = x,
     log = paste0("\\log", arg),
+    neglog = paste0("-\\log", arg),
     probit = paste0("\\Phi^{-1}", arg),
-    paste0("\\operatorname{", escapeLatex(link), "}", arg)
+    paste0("\\mathrm{", escapeLatex(link), "}", arg)
   )
 }
 

@@ -25,16 +25,16 @@ test_that("helper-latex.R: brace, wrapper and \\htmlData helpers work", {
 test_that("familyLatex(): every family writes its link and its distribution line", {
   cases <- list(
     list(y ~ t, betaFamily(),
-         c(r"(\operatorname{logit}\left(\mu^{(y)}_{i}\right) &= )",
+         c(r"(\mathrm{logit}\left(\mu^{(y)}_{i}\right) &= )",
            r"(y_{i} &\sim \mathrm{Beta}\left(\mu^{(y)}_{i}\, \phi^{(y)}, \left(1 - \mu^{(y)}_{i}\right) \phi^{(y)}\right))")),
     list(k | trials(n) ~ t, binomialFamily(),
-         c(r"(\operatorname{logit}\left(p^{(k)}_{i}\right) &= )",
+         c(r"(\mathrm{logit}\left(p^{(k)}_{i}\right) &= )",
            r"(k_{i} &\sim \mathrm{Binomial}\left(n_{i}, p^{(k)}_{i}\right))")),
     list(k ~ t, binomialFamily(link = "probit"),
          c(r"(\Phi^{-1}\left(p^{(k)}_{i}\right) &= )",
            r"(k_{i} &\sim \mathrm{Bernoulli}\left(p^{(k)}_{i}\right))")),
     list(k ~ t, binomialFamily(link = "cloglog"),
-         r"(\operatorname{cloglog}\left(p^{(k)}_{i}\right) &= )"),
+         r"(\mathrm{cloglog}\left(p^{(k)}_{i}\right) &= )"),
     list(cnt | exposure(pt) ~ t, poissonFamily(),
          c(r"(\log\left(\lambda^{(\mathit{cnt})}_{i}\right) &= )",
            r"(\mathit{cnt}_{i} &\sim \mathrm{Poisson}\left(\mathit{pt}_{i}\, \lambda^{(\mathit{cnt})}_{i}\right))")),
@@ -108,7 +108,7 @@ test_that("familyLatex(): a family without a prior writes exactly one distributi
 test_that("familyLatex(): a transformed response is written as its expression", {
   expect_match(famTex(log(y) ~ t, lognormalFamily()), r"(\log\left(\log\left(y_{i}\right)\right) &=)", fixed = TRUE)
   tex <- famTex(log(y) ~ t, betaFamily())
-  expect_match(tex, r"(\operatorname{logit}\left(\mu^{(y)}_{i}\right) &=)", fixed = TRUE)
+  expect_match(tex, r"(\mathrm{logit}\left(\mu^{(y)}_{i}\right) &=)", fixed = TRUE)
   expect_match(tex, r"(\log\left(y_{i}\right) &\sim \mathrm{Beta}\left()", fixed = TRUE)
 })
 
@@ -360,8 +360,8 @@ test_that("exprLatex(): operators, functions, constants and the observation inde
   for (fn in c("log", "exp", "sin", "cos", "tan"))
     expect_equal(exprLatex(str2lang(paste0(fn, "(t)"))), paste0("\\", fn, r"(\left(t_{i}\right))"))
   expect_equal(exprLatex(quote(log(t + 1)), obs = NULL), r"(\log\left(t + 1\right))")
-  expect_equal(exprLatex(quote(my_fun(t, 2))), r"(\operatorname{my\_fun}\left(t_{i}, 2\right))")
-  expect_equal(exprLatex(quote(ns(t, 3))), r"(\operatorname{ns}\left(t_{i}, 3\right))")
+  expect_equal(exprLatex(quote(my_fun(t, 2))), r"(\mathrm{my\_fun}\left(t_{i}, 2\right))")
+  expect_equal(exprLatex(quote(ns(t, 3))), r"(\mathrm{ns}\left(t_{i}, 3\right))")
   expect_equal(exprLatex(2.5), "2.5")
   expect_equal(exprLatex(quote(sqrt(age))), r"(\sqrt{\mathit{age}_{i}})")
   for (e in list(quote(log(sqrt(t) / (1 + t^2))), quote(abs(a - b) * exp(-t))))
@@ -440,7 +440,7 @@ test_that("latexEquation(): line order: long equations, zero equations, outcomes
   l <- texLines(latexEquation(f, prepareData(f, fxData()$long)))
   iLong <- c(grep("^x_\\{1,i\\} &= ", l), grep(r"(^\\log\\left\(\\lambda\^\{\(x_\{2\}\)\}_\{i\}\\right\) &= )", l))
   iZero <- grep("^0 &= ", l)
-  iOut <- grep(r"(^(\\operatorname\{logit\}\\left\(p\^\{\(k\)\}|\\log\\left\(\\lambda\^\{\(\\mathit\{cnt\}\)\}))", l)
+  iOut <- grep(r"(^(\\mathrm\{logit\}\\left\(p\^\{\(k\)\}|\\log\\left\(\\lambda\^\{\(\\mathit\{cnt\}\)\}))", l)
   iU <- grep("^u\\^", l)
   iDist <- setdiff(grep("&\\sim", l, fixed = TRUE), iU)
   expect_length(iLong, 2L)
@@ -478,7 +478,7 @@ test_that("latexEquation(): an outcome uses u at its own values; factor covariat
   expect_match(cnt, r"(\mathbb{I}\left[\mathit{grp}_{i} = \text{b}\right])", fixed = TRUE)
   expect_match(cnt, r"(\gamma_{\mathit{cnt},x_{2}}\,u^{(x_{2} \to \mathit{cnt})}_{\mathrm{id}[i],t_{i}})", fixed = TRUE)
   expect_false(grepl("x_{1}", cnt, fixed = TRUE))            # cnt is not linked to x1
-  k <- texLine(l, r"(\operatorname{logit}\left(p^{(k)}_{i}\right) &=)")
+  k <- texLine(l, r"(\mathrm{logit}\left(p^{(k)}_{i}\right) &=)")
   expect_match(k, r"(\gamma_{k,x_{1}}\,u^{(x_{1} \to k)}_{\mathrm{id}[i],t_{i}} + \gamma_{k,x_{2}}\,u^{(x_{2} \to k)}_{\mathrm{id}[i],t_{i}})", fixed = TRUE)
 })
 
@@ -650,13 +650,15 @@ test_that("priorNote(): text for every prior kind, raw lists and the default", {
 test_that("distributionNotes(): a note for every distribution and prior name written in the equations", {
   notes <- distributionNotes()
   used <- paste0("dist|", c("normal", "t", "gamma", "beta", "poisson", "negbin", "binomial", "bernoulli",
-                            "betabinomial", "zero", "truncated", "inla", "weibull", "exp", "event",
+                            "betabinomial", "zero", "truncated", "inla", "weibull", "exp", "lognormal",
+                            "loglogistic", "event",
                             "priorGamma", "priorPc", "priorHalfNormal", "priorHalfCauchy", "priorWishart",
                             "priorNormal"))
   expect_setequal(names(notes), used)
   # the keys of distName() are tolower() of the written names
   expect_true(all(paste0("dist|", tolower(c("Beta", "Poisson", "NegBin", "Binomial", "Bernoulli",
-                                             "BetaBinomial", "Gamma", "Weibull", "Exp"))) %in% names(notes)))
+                                             "BetaBinomial", "Gamma", "Weibull", "Exp", "LogNormal",
+                                             "LogLogistic"))) %in% names(notes)))
   for (k in names(notes)) {
     expect_false(is.null(notes[[k]]$par), info = k)
     expect_false(is.null(notes[[k]]$note), info = k)
@@ -668,10 +670,11 @@ test_that("familyLatex(): every family's distribution name is annotated when its
   keys <- distributionNotes()
   fams <- list(betaFamily(), binomialFamily(), poissonFamily(), negBinomialFamily(), gammaFamily(),
                zeroInflatedPoissonFamily(0), zeroInflatedNegBinomialFamily(1), betaBinomialFamily(),
-               weibullSurvFamily(), exponentialSurvFamily(), inlaFamily("sn"), studentTFamily(), gaussianFamily())
+               weibullSurvFamily(), exponentialSurvFamily(), lognormalSurvFamily(), loglogisticSurvFamily(),
+               inlaFamily("sn"), studentTFamily(), gaussianFamily())
   withEstState(list(mode = "tooltip", digits = 3, keys = keys), {
     for (fam in fams) {
-      f <- if (fam$kind %in% c("weibull", "exponential")) time | event(status) ~ 1 else y ~ t
+      f <- if ("event" %in% fam$aux) time | event(status) ~ 1 else y ~ t
       tex <- famTex(f, fam)
       expect_match(tex, r"(\htmlData{par=)", fixed = TRUE, info = fam$family)
       expectWellFormed(tex)
@@ -1063,7 +1066,7 @@ test_that("escapeLatex(): \\text{} escapes all LaTeX special characters (factor 
                          items = paste0("\\underset{\\substack{", item, "}}{b}"),
                          item1 = paste0("\\underset{\\substack{", one, "}}{b}"),
                          names = paste0("\\mathrm{", escapeLatex("b^2~c\\d_e"), "} + \\mathit{",
-                                        escapeLatex("b^2~c\\d_e"), "}_{i} + \\operatorname{",
+                                        escapeLatex("b^2~c\\d_e"), "}_{i} + \\mathrm{",
                                         escapeLatex("b^2~c\\d_e"), "}(x)")))
   expect_equal(unname(out), rep("OK", 4L))
 })

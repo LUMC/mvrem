@@ -58,7 +58,8 @@ inlaArgumentList <- function(inl, options = list()) {
       col <- inl$responses[[r]]
       Y[[col]] <- INLA::inla.surv(time = Y[[col]], event = st[[inl$inputs[[r]][["event"]]]])
     }
-    data[[inl$naming$responseObject]] <- Y
+    # one likelihood (a survival model on its own, T62): the inla.surv object itself
+    data[[inl$naming$responseObject]] <- if (length(Y) == 1L) Y[[1L]] else Y
   } else {
     data[[inl$naming$responseObject]] <- as.matrix(st[resp])
   }

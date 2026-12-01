@@ -87,7 +87,7 @@ htmlwidgets is installed), and `plotModel(m)` draws the model:
 \begin{aligned}
 x_{1,i} &= \beta^{(x_{1})}_{0} + \beta^{(x_{1})}_{1}\, t_{i} + b^{(x_{1})}_{0,\mathrm{id}[i]} + b^{(x_{1})}_{1,\mathrm{id}[i]}\, t_{i} + \varepsilon^{(x_{1})}_{i} \\
 0 &= \beta^{(x_{1})}_{0} + \beta^{(x_{1})}_{1}\, t + b^{(x_{1})}_{0,\mathrm{id}} + b^{(x_{1})}_{1,\mathrm{id}}\, t - u^{(x_{1} \to y)}_{\mathrm{id},t}, \quad \left(\mathrm{id}, t\right) \in \mathcal{D}_{y} \\
-\operatorname{logit}\left(\mu^{(y)}_{i}\right) &= \beta^{(y)}_{0} + \beta^{(y)}_{1}\, t_{i} + \gamma_{y,x_{1}}\,u^{(x_{1} \to y)}_{\mathrm{id}[i],t_{i}} \\
+\mathrm{logit}\left(\mu^{(y)}_{i}\right) &= \beta^{(y)}_{0} + \beta^{(y)}_{1}\, t_{i} + \gamma_{y,x_{1}}\,u^{(x_{1} \to y)}_{\mathrm{id}[i],t_{i}} \\
 \varepsilon^{(x_{1})}_{i} &\sim \mathcal{N}\left(0, \left(\tau^{(x_{1})}_{\varepsilon}\right)^{-1}\right) \\
 \left(b^{(x_{1})}_{0,l}, b^{(x_{1})}_{1,l}\right)^\top &\sim \mathcal{N}\left(\mathbf{0}, \left(\mathbf{Q}^{(x_{1})}_{\mathrm{id}}\right)^{-1}\right), \quad l = 1, \ldots, n_{\mathrm{id}} \\
 \mathbf{Q}^{(x_{1})}_{\mathrm{id}} &\sim \mathcal{W}_{2}\left(4, \begin{pmatrix}1.52 & -0.435 \\ -0.435 & 8.37\end{pmatrix}\right) \\
@@ -117,6 +117,9 @@ outcome data; the outcome uses $\gamma u$.
   `x | weights(w) ~ ...` (observation weights).
 - **Outcomes without a link**: `outcome(z) ~ 1 + t + (1 | id)` marks a formula as an outcome when
   it has no `scaled()` term (every other formula without `scaled()` is a marker).
+- **One formula alone**: `jsm(x ~ t + (1 | id), d)` is a mixed model, and a survival formula alone,
+  `jsm(time | event(status) ~ x + arm, d, family = list(time = weibullSurvFamily()))`, a survival model
+  (e.g. the reference for a joint model).
 - **Data**: one data frame for all formulae, or a list named by response (different data, e.g.
   other visit times, per formula). Gaussian markers and outcomes should be of
   order 1 (SD between about 0.05 and 10; `jsm()` warns otherwise): rescale them on the
@@ -128,7 +131,7 @@ outcome data; the outcome uses $\gamma u$.
 |---|---|
 | continuous | `gaussianFamily()`, `studentTFamily()`, `lognormalFamily()`, `gammaFamily()`, `betaFamily()` |
 | counts | `poissonFamily()`, `negBinomialFamily()`, `binomialFamily()`, `betaBinomialFamily()`, `zeroInflatedPoissonFamily()`, `zeroInflatedNegBinomialFamily()` |
-| survival | `weibullSurvFamily()`, `exponentialSurvFamily()` |
+| survival | `weibullSurvFamily()`, `exponentialSurvFamily()` (proportional hazards); `lognormalSurvFamily()`, `loglogisticSurvFamily()` (accelerated failure time) |
 | any other INLA likelihood | `inlaFamily()` |
 
 | Priors | |
@@ -165,6 +168,8 @@ The scale of a random-effect prior can be taken from an lme4 fit of the same for
 - **Cheatsheet**: the syntax and the functions on one page,
   [cheatsheet/mvrem-cheatsheet.pdf](cheatsheet/mvrem-cheatsheet.pdf).
 - The help pages, e.g. `?jsm`, `?families`, `?priors`, `?predict.mvremModel`.
+- **Changes**: the main additions of each release in [CHANGELOG.md](CHANGELOG.md), the details in
+  [NEWS.md](NEWS.md).
 
 ## Authors and licence
 

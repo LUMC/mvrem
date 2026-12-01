@@ -20,7 +20,9 @@
 #' `outcome(z) ~ ...`. A formula `latent(eta) ~ ...` is an unobserved latent
 #' equation linking markers to outcomes (see [latentSpec()]). A single
 #' longitudinal formula on its own (`jsm(x ~ t + (1 | id), data = d)`) is a mixed
-#' model without outcomes or links.
+#' model without outcomes or links, and a single survival formula on its own
+#' (`jsm(time | event(status) ~ x, data = d, family = list(time = weibullSurvFamily()))`)
+#' a survival model without markers, e.g. the reference for a joint model.
 #'
 #' @section Advanced: the pipeline steps: `jsm()` runs [collectFormulas()]
 #'   (formulae, using [splitFormulas()] and [parseJsmFormula()]), [prepareData()],

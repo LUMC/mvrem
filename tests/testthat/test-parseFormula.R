@@ -909,3 +909,24 @@ test_that("parseJsmFormula(): offset() is rejected, as model.matrix() would drop
   p <- parseJsmFormula(x1 ~ t + offset + (1 | id), "long")
   expect_true("offset" %in% p$variables$covariate)
 })
+
+test_that("collectFormulas(): one formula with a survival family is a survival model on its own (T62)", {
+  for (f in list(time | event(status) ~ x + arm, outcome(time) | event(status) ~ x + arm)) {
+    z <- collectFormulas(f, family = list(time = weibullSurvFamily()))
+    expect_named(z$out, "time")
+    expect_length(z$long, 0L)
+    expect_length(z$out$time$scaled, 0L)
+    expect_true(isUnlinkedModel(z))
+  }
+  z <- collectFormulas(time | event(status) ~ x, family = c(time = "lognormalsurv"))
+  expect_equal(z$out$time$family, lognormalSurvFamily())
+  expect_true(isUnlinkedModel(collectFormulas(x ~ t + (1 | id))))
+  expect_false(isUnlinkedModel(collectFormulas(list(y ~ scaled(x), x ~ t))))
+  # without a survival family: a longitudinal formula, so event() and outcome() are errors
+  expect_error(collectFormulas(time | event(status) ~ x),
+               "not used by family 'gaussian'; event\\(\\) needs a survival family, e.g. family = list\\(time = weibullSurvFamily\\(\\)\\)")
+  expect_error(collectFormulas(outcome(z) ~ x), "write it without outcome\\(\\)")
+  # with a second formula the survival formula needs links as before
+  expect_error(collectFormulas(list(time | event(status) ~ x, x1 ~ t), family = list(time = weibullSurvFamily())),
+               "no scaled\\(\\) term")
+})

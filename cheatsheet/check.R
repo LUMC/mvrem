@@ -97,6 +97,12 @@ build("left-hand sides", list(log(y) ~ scaled(x1), k | trials(n) ~ scaled(x1), c
       data = d, family = list(k = binomialFamily(link = "probit"), cnt = "poisson"))
 build("survival", list(time | event(status) ~ 1 + scaled(x1, at = list(t = 0)), x1 ~ t + (1 | id)),
       data = list(time = surv, x1 = d), family = list(time = weibullSurvFamily()))
+build("survival alone", time | event(status) ~ arm + age, data = surv,
+      family = list(time = weibullSurvFamily()))
+build("AFT", list(time | event(status) ~ 1 + scaled(x1, at = list(t = 0)),
+                  outcome(t2 = time) | event(status) ~ arm + scaled(x1, at = list(t = 0)), x1 ~ t + (1 | id)),
+      data = list(time = surv, t2 = surv, x1 = d),
+      family = list(time = lognormalSurvFamily(), t2 = loglogisticSurvFamily()))
 build("competing risks", list(outcome(death = time) | event(cause == 1) ~ 1 + scaled(x1, at = list(t = 0)),
                               outcome(relapse = time) | event(cause == 2) ~ 1 + scaled(x1, at = list(t = 0)),
                               x1 ~ t + (1 | id)),
@@ -129,4 +135,4 @@ grDevices::png("cheatsheet/plotModel.png", width = 900, height = 420, res = 150,
 graphics::par(mar = c(0, 0, 0, 0))
 plotModel(m, cex = 1.25)
 invisible(grDevices::dev.off())
-cat(sprintf("cheatsheet: %d functions, %d snippets, 10 models checked\n", length(called), length(unique(inline))))
+cat(sprintf("cheatsheet: %d functions, %d snippets, 12 models checked\n", length(called), length(unique(inline))))

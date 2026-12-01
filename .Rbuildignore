@@ -5,6 +5,7 @@
 ^\.github$
 ^CLAUDE\.md$
 ^CONTRIBUTING\.md$
+^CHANGELOG\.md$
 ^tools$
 ^tmp$
 ^check$

@@ -14,8 +14,9 @@
 #' responses a proportion and for `exposure()` responses a rate (the observed
 #' value in column `observed` is on the same scale). Rows with a missing
 #' response get a prediction. For a survival response the fitted value is
-#' INLA's \eqn{\lambda = \exp(\eta)} (hazard scale, see [families]), not a
-#' mean time, and `observed` is `NA`; survival responses have no residuals.
+#' INLA's inverse link of the linear predictor, not a mean time (the hazard scale
+#' \eqn{\lambda = \exp(\eta)} for the Weibull and exponential, see [families] for the
+#' AFT families), and `observed` is `NA`; survival responses have no residuals.
 #'
 #' The criteria need INLA to compute them: fit with `jsm(..., keep = "criteria")`
 #' (or add them with `m <- update(m, keep = "criteria")`).

@@ -1,3 +1,20 @@
+# mvrem 0.4.2
+
+* A survival formula on its own is a model: `jsm(time | event(status) ~ x + arm, data = d,
+  family = list(time = weibullSurvFamily()))` fits a survival model without markers (written with or
+  without `outcome()`), e.g. the reference for a joint model. `print()` says "Survival model"; the
+  plots, `survivalCurves()`, `estimatesTable()` and the equations work as for a joint model.
+* Accelerated failure time (AFT) survival outcomes: `lognormalSurvFamily()` (log T normal) and
+  `loglogisticSurvFamily()`. Their coefficients, also the association coefficients of `scaled()`, are log
+  time ratios (positive = longer survival, the opposite sign to the Weibull and exponential), as
+  `survival::survreg()` reports them; checked against it. Survival curves, `plot()` and `latexEquation()`
+  support them. Their times must be positive.
+* The error for `time | event(status) ~ ...` without a survival family says to give one.
+* `latexEquation()` writes link functions and functions of covariates as `\mathrm{logit}`, `\mathrm{ns}`
+  (was `\operatorname{}`, which GitHub's math rejects), so its output renders in GitHub Markdown too;
+  the README's equations now render on GitHub.
+* `CHANGELOG.md`: the main additions of each release in a short list (linked from the README).
+
 # mvrem 0.4.1
 
 * A one-page cheatsheet of the syntax and the functions: `cheatsheet/mvrem-cheatsheet.pdf` (linked from the
