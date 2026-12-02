@@ -1,4 +1,4 @@
-# mvrem: Multivariate Joint Models with INLA
+# mvrem: Multivariate Random Effects Models with INLA
 
 mvrem fits **joint models of several longitudinal markers and outcomes** with the Integrated
 Nested Laplace Approximation ([INLA](https://www.r-inla.org)). Each response has its own
